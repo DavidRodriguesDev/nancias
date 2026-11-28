@@ -108,7 +108,9 @@ impl FormularioAberto {
     pub fn tecla(&mut self, acao: crate::navegacao::Acao) -> bool {
         use crate::navegacao::Acao;
         match acao {
-            Acao::Digito(d) if !self.atual_pede_teclado_sistema() => {
+            // `Acao` e publico: um digito fora de 0..=9 nao pode virar
+            // caractere-lixo nem estourar `b'0' + d`.
+            Acao::Digito(d) if d <= 9 && !self.atual_pede_teclado_sistema() => {
                 self.valores[self.campo].push(char::from(b'0' + d));
                 false
             }

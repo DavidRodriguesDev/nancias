@@ -405,3 +405,16 @@ fn teclado_do_sistema_so_nos_campos_de_texto() {
     aberto.tecla(Acao::Confirmar);
     assert!(aberto.atual_pede_teclado_sistema(), "descricao e texto");
 }
+
+#[test]
+fn digito_acima_de_nove_na_api_publica_e_ignorado() {
+    // `tecla` e publica e recebe o enum `Acao`: um digito fora de 0..=9 nao
+    // pode estourar `b'0' + d` (panico em debug) nem virar lixo no buffer.
+    let mut aberto = FormularioAberto::novo(Formulario::Entrada);
+    for d in [10_u8, 200, 255] {
+        aberto.tecla(Acao::Digito(d));
+        assert_eq!(aberto.valor_atual(), "", "digito {d} entrou no buffer");
+    }
+    aberto.tecla(Acao::Digito(1));
+    assert_eq!(aberto.valor_atual(), "1");
+}
