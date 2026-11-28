@@ -1,0 +1,13 @@
+[package]
+name = "nancias-app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+nancias-core = { path = "../nancias-core" }
+eframe = { version = "0.37.0", default-features = false, features = [
+    "glow",
+    "default_fonts",
+    "x11",
+    "wayland",
+] }
