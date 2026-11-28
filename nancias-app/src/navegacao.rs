@@ -331,6 +331,13 @@ impl Sessao {
         }
     }
 
+    /// `true` quando o teclado numerico desenhado pelo app deve mostrar os
+    /// digitos. Com o teclado do sistema ativo ele ficaria brigando pelo
+    /// espaco da tela, entao so as teclas de navegacao aparecem.
+    pub fn aceita_teclado(&self) -> bool {
+        !self.pede_teclado_sistema()
+    }
+
     fn abre(&mut self, comando: Comando) -> bool {
         self.mensagem = None;
         self.modo = match comando {
