@@ -1,0 +1,98 @@
+name: Release do APK
+
+# Publica um APK assinado a cada tag `vX.Y.Z`. O versionCode do Android nao
+# vem do git: o cargo-apk2 deriva de `[package] version`, entao o passo abaixo
+# valida a tag e reescreve a version da crate antes de compilar.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  apk:
+    name: Compilar, assinar e publicar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Toolchain Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Toolchain Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # O cargo-apk2 usa o SDK/NDK ja instalados na imagem do runner
+      # (ANDROID_HOME e ANDROID_NDK_HOME vem definidos).
+      - name: Conferir SDK e NDK
+        run: |
+          set -euo pipefail
+          test -n "${ANDROID_HOME:-}" || { echo "ANDROID_HOME nao definido"; exit 1; }
+          test -n "${ANDROID_NDK_HOME:-}" || { echo "ANDROID_NDK_HOME nao definido"; exit 1; }
+          echo "SDK=$ANDROID_HOME"
+          echo "NDK=$ANDROID_NDK_HOME"
+
+      - name: Instalar cargo-apk2
+        run: cargo install cargo-apk2 --locked
+
+      - name: Validar tag e derivar a version da crate
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if ! [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "tag '$tag' invalida: use vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[2]}"
+          patch="${BASH_REMATCH[3]}"
+          for parte in "$major" "$minor" "$patch"; do
+            if (( parte > 255 )); then
+              echo "componente '$parte' da tag '$tag' passa de 255 (limite do versionCode)"
+              exit 1
+            fi
+          done
+          version="${major}.${minor}.${patch}"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # O versionCode do APK sai daqui; a tag vira 0x01000000 | major << 16 | minor << 8 | patch.
+          sed -i "s/^version = \"[^\"]*\"$/version = \"$version\"/" nancias-app/Cargo.toml
+          echo "Version do APK: $version"
+
+      - name: Decodificar o keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ANDROID_KEYSTORE_B64:-}" ]]; then
+            echo "secret ANDROID_KEYSTORE_B64 vazio"
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/nancias-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$keystore"
+          echo "CARGO_APK_RELEASE_KEYSTORE=$keystore" >> "$GITHUB_ENV"
+
+      - name: Compilar e assinar o APK
+        env:
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          cargo apk2 build --release --lib --manifest-path nancias-app/Cargo.toml
+
+      - name: Publicar o release com o APK
+        uses: softprops/action-gh-release@v3
+        with:
+          name: Nancias ${{ env.VERSION }}
+          tag_name: ${{ github.ref_name }}
+          files: target/release/apk/nancias.apk
+          fail_on_unmatched_files: true
