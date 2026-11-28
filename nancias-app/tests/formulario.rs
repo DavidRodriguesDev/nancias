@@ -281,6 +281,50 @@ fn previa_do_campo_ativo_mostra_o_valor_resolvido() {
     assert_eq!(aberto.previa(), "= R$ 120,00");
 }
 
+/// Quadro do formulario (da borda de cima ate a de baixo).
+fn quadro_do_formulario(linhas: &[String]) -> Vec<String> {
+    let inicio = linhas
+        .iter()
+        .position(|l| l.starts_with('┌'))
+        .expect("quadro do formulario aberto");
+    let fim = linhas
+        .iter()
+        .position(|l| l.starts_with('└'))
+        .expect("quadro do formulario fechado");
+    linhas[inicio..=fim].to_vec()
+}
+
+#[test]
+fn todos_os_formularios_desenham_um_quadro_alinhado() {
+    let comandos = [
+        Comando::LancarEntrada,
+        Comando::GastoAVista,
+        Comando::ComprarCartao,
+        Comando::PagarFatura,
+        Comando::Cartoes,
+    ];
+    for comando in comandos {
+        let sessao = sessao_no(estado_com_cartao(), comando);
+        let quadro = quadro_do_formulario(&sessao.linhas());
+        assert!(quadro.len() >= 3, "{comando:?}: quadro vazio");
+
+        let largura = quadro[0].chars().count();
+        for linha in &quadro {
+            assert_eq!(
+                linha.chars().count(),
+                largura,
+                "{comando:?}: linha desalinhada {linha:?}"
+            );
+        }
+        for linha in &quadro[1..quadro.len() - 1] {
+            assert!(
+                linha.starts_with("│ ") && linha.ends_with(" │"),
+                "{linha:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn teclado_do_sistema_so_nos_campos_de_texto() {
     let mut aberto = FormularioAberto::novo(Formulario::Entrada);

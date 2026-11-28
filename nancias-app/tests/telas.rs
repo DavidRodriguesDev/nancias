@@ -321,7 +321,7 @@ fn depois_do_quadro_vem_os_comandos_o_menu_e_o_cursor() {
 }
 
 #[test]
-fn menu_tem_seis_linhas_numeradas_na_ordem_dos_comandos() {
+fn menu_tem_uma_linha_numerada_por_comando() {
     let linhas = telas::inicio(&estado_com_cartao(), hoje());
     let menu: Vec<String> = linhas
         .iter()

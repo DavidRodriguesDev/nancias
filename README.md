@@ -80,8 +80,8 @@ linha por cartão), as linhas `> comando` tocáveis, o menu numerado e o prompt
   do sistema só aparece nos campos de texto livre: descrição e nome do cartão.
 - **Datas** são digitadas como `AAAAMMDD`; **valores** em reais com `,`.
 - Qualquer tela volta ao início com `CANCELAR`.
-- A tela **backup** exporta o JSON do estado para copiar; nela, `2` entra no modo
-  de importação, `1` volta a exportar.
+- A tela **backup** mostra o JSON do estado (que é o mesmo do arquivo em disco);
+  nela, `2` entra no modo de importação, `1` volta a exportar.
 
 ### Onde o estado fica salvo
 

@@ -76,10 +76,19 @@ pub fn formulario(estado: &Estado, aberto: &FormularioAberto) -> Vec<String> {
         linhas.push(format!("{rotulo:<largura$}  {valor}"));
     }
 
-    let interno = linhas.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    // Todas as linhas do corpo devem ter a mesma largura: a maior e a do campo
+    // ativo (com o cursor), entao os demais sao preenchidos ate ela.
+    let largura_conteudo = linhas.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let mut linhas: Vec<String> = linhas
+        .into_iter()
+        .map(|linha| format!("{linha:<largura_conteudo$}"))
+        .collect();
+
+    // "│ " + conteudo + " │": a borda cobre o conteudo mais os dois espacos.
+    let interno = largura_conteudo + 2;
     let borda = "─".repeat(interno);
     saida.push(format!("┌{borda}┐"));
-    for linha in &linhas {
+    for linha in linhas.drain(..) {
         saida.push(format!("│ {linha} │"));
     }
     saida.push(format!("└{borda}┘"));
