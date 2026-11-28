@@ -2,6 +2,7 @@
 //! poder ser testada sem janela. O binario so desenha as linhas produzidas.
 
 pub mod app;
+pub mod armazenamento;
 pub mod relogio;
 pub mod telas;
 
