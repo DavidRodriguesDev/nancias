@@ -70,21 +70,36 @@ fn valores_formatados_e_alinhados_a_direita() {
 
     let mut rotulos = Vec::new();
     let mut valores = Vec::new();
+    // Coluna (0-based, contada em caracteres) onde cada valor termina.
+    let mut fim_dos_valores = Vec::new();
     for linha in corpo {
         let interno = linha
             .strip_prefix("│ ")
             .and_then(|l| l.strip_suffix(" │"))
             .expect("linha do corpo com molduras");
-        // O valor comeca no primeiro `R$`; o rotulo e o que vem antes dele.
+        // O valor comeca no primeiro `R$`, incluindo um `-` de sinal logo antes.
         let corte = interno.find("R$").expect("linha com valor em BRL");
-        rotulos.push(interno[..corte].trim_end().to_string());
-        valores.push(interno[corte..].trim_start().to_string());
+        let inicio = if interno[..corte].ends_with('-') {
+            corte - 1
+        } else {
+            corte
+        };
+        let valor = interno[inicio..].trim_start();
+        rotulos.push(interno[..inicio].trim_end().to_string());
+        valores.push(valor.to_string());
+        fim_dos_valores.push(interno[..inicio].chars().count() + valor.chars().count());
     }
 
     assert_eq!(rotulos, ["na conta", "faturas", "livre", "Nubank"]);
     assert_eq!(
         valores,
         ["R$ 10.000,00", "R$ 300,00", "R$ 9.700,00", "R$ 4.700,00"]
+    );
+    // Alinhados a direita: todo valor termina na mesma coluna, apesar dos
+    // tamanhos diferentes ("R$ 300,00" e mais curto que "R$ 10.000,00").
+    assert!(
+        fim_dos_valores.windows(2).all(|par| par[0] == par[1]),
+        "{fim_dos_valores:?}"
     );
 }
 
@@ -229,4 +244,31 @@ fn quadro_minimo_com_rotulos_e_valores_curto() {
         linhas.last().map(String::as_str),
         Some(&*format!("└{borda}┘"))
     );
+}
+
+#[test]
+fn rotulo_largo_estica_a_coluna_e_a_moldura_acompanha() {
+    // "Cartao Roxo" tem 11 colunas, acima do minimo de rotulo (8).
+    let cartao = Cartao {
+        id: "roxo".into(),
+        nome: "Cartao Roxo".into(),
+        limite: Centavos(200_000),
+        dia_fechamento: 10,
+        dia_vencimento: 17,
+    };
+    let estado = Estado::novo(Centavos(100_000))
+        .adicionar_cartao(cartao)
+        .unwrap();
+    let linhas = telas::inicio(&estado, hoje());
+
+    // Rotulo = 11 ("Cartao Roxo"), valor = 11 ("R$ 2.000,00").
+    let interno = 11 + 11 + 4;
+    let borda = "─".repeat(interno);
+    let largura_da_borda = interno + 2;
+
+    assert_eq!(linhas[0], format!("┌{borda}┐"), "{:?}", linhas[0]);
+    for linha in &linhas[1..linhas.len() - 1] {
+        assert_eq!(linha.chars().count(), largura_da_borda, "{linha:?}");
+    }
+    assert_eq!(linhas[4], "│ Cartao Roxo  R$ 2.000,00 │");
 }
