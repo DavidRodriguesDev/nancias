@@ -283,7 +283,11 @@ fn dias_no_mes(ano: i32, mes: u8) -> u8 {
 
 impl Data {
     pub fn novo(ano: i32, mes: u8, dia: u8) -> Result<Data, Erro> {
-        if !(1..=12).contains(&mes) || dia < 1 || dia > dias_no_mes(ano, mes) {
+        if !(0..=9999).contains(&ano)
+            || !(1..=12).contains(&mes)
+            || dia < 1
+            || dia > dias_no_mes(ano, mes)
+        {
             return Err(Erro::DataInvalida(format!("{ano:04}-{mes:02}-{dia:02}")));
         }
         Ok(Data { ano, mes, dia })
@@ -331,7 +335,7 @@ impl fmt::Display for Data {
 
 impl Mes {
     pub fn novo(ano: i32, mes: u8) -> Result<Mes, Erro> {
-        if !(1..=12).contains(&mes) {
+        if !(0..=9999).contains(&ano) || !(1..=12).contains(&mes) {
             return Err(Erro::MesInvalido(format!("{ano:04}-{mes:02}")));
         }
         Ok(Mes { ano, mes })
@@ -379,7 +383,7 @@ pub fn formatar_brl(valor: Centavos) -> String {
     let digitos = reais.to_string();
     let mut com_pontos = String::new();
     for (i, c) in digitos.chars().enumerate() {
-        if i > 0 && (digitos.len() - i) % 3 == 0 {
+        if i > 0 && (digitos.len() - i).is_multiple_of(3) {
             com_pontos.push('.');
         }
         com_pontos.push(c);
@@ -465,7 +469,7 @@ pub fn dividir_parcelas(total: Centavos, n: u32) -> Result<Vec<Centavos>, Erro> 
 }
 
 pub fn data_fechamento(mes: Mes, cartao: &Cartao) -> Data {
-    let dia = cartao.dia_fechamento.min(mes.ultimo_dia());
+    let dia = cartao.dia_fechamento.clamp(1, mes.ultimo_dia());
     Data::novo(mes.ano, mes.mes, dia).expect("data de fechamento valida")
 }
 
@@ -475,7 +479,7 @@ pub fn data_vencimento(mes: Mes, cartao: &Cartao) -> Data {
     } else {
         mes.somar(1)
     };
-    let dia = cartao.dia_vencimento.min(mes_venc.ultimo_dia());
+    let dia = cartao.dia_vencimento.clamp(1, mes_venc.ultimo_dia());
     Data::novo(mes_venc.ano, mes_venc.mes, dia).expect("data de vencimento valida")
 }
 
@@ -604,6 +608,13 @@ fn id_unico(vistos: &mut HashSet<String>, id: String) -> Result<String, Erro> {
     Ok(id)
 }
 
+fn versao_do_backup(valor: &serde_json::Value) -> Result<u32, Erro> {
+    let n = valor
+        .as_u64()
+        .ok_or_else(|| Erro::BackupInvalido("versao invalida".into()))?;
+    u32::try_from(n).map_err(|_| Erro::BackupInvalido("versao invalida".into()))
+}
+
 pub fn exportar_backup(estado: &Estado) -> String {
     serde_json::json!({ "versao": 1, "estado": estado }).to_string()
 }
@@ -615,11 +626,9 @@ pub fn importar_backup(texto: &str) -> Result<Estado, Erro> {
         .as_object()
         .ok_or_else(|| Erro::BackupInvalido("backup invalido".into()))?;
 
-    let versao = campo_backup(raiz, "versao")?
-        .as_u64()
-        .ok_or_else(|| Erro::BackupInvalido("versao invalida".into()))?;
+    let versao = versao_do_backup(campo_backup(raiz, "versao")?)?;
     if versao != 1 {
-        return Err(Erro::VersaoDesconhecida(versao as u32));
+        return Err(Erro::VersaoDesconhecida(versao));
     }
 
     let estado = campo_backup(raiz, "estado")?
@@ -757,8 +766,8 @@ pub fn importar_backup(texto: &str) -> Result<Estado, Erro> {
 
 // ---- métodos de Estado ----
 
-fn diferenca_em_meses(de: Mes, para: Mes) -> i32 {
-    (para.ano - de.ano) * 12 + (para.mes as i32 - de.mes as i32)
+fn diferenca_em_meses(de: Mes, para: Mes) -> i64 {
+    (para.ano as i64 - de.ano as i64) * 12 + (para.mes as i64 - de.mes as i64)
 }
 
 fn valor_valido(valor: Centavos) -> Result<Centavos, Erro> {
@@ -861,7 +870,7 @@ impl Estado {
         for compra in self.compras_cartao.iter().filter(|c| c.cartao_id == cartao_id) {
             let inicio = mes_da_fatura(compra.data, cartao);
             let indice = diferenca_em_meses(inicio, mes);
-            if indice < 0 || indice as u32 >= compra.parcelas {
+            if indice < 0 || indice >= compra.parcelas as i64 {
                 continue;
             }
             let valores = dividir_parcelas(compra.valor_total, compra.parcelas)?;
@@ -986,10 +995,14 @@ impl Estado {
             let mut pendente_total = 0i64;
             let mut futuro_do_cartao = 0i64;
 
-            for mes in self.meses_com_movimento(&cartao.id).unwrap_or_default() {
+            // O cartao vem do proprio estado, entao as consultas nao falham.
+            for mes in self
+                .meses_com_movimento(&cartao.id)
+                .expect("cartao do proprio estado")
+            {
                 let restante = self
                     .restante_da_fatura(&cartao.id, mes)
-                    .unwrap_or(Centavos(0))
+                    .expect("cartao do proprio estado")
                     .0;
                 limite_usado += restante;
                 if restante == 0 {
@@ -1004,19 +1017,19 @@ impl Estado {
 
             let pendentes = self
                 .faturas_pendentes(&cartao.id, hoje)
-                .unwrap_or_default()
+                .expect("cartao do proprio estado")
                 .into_iter()
                 .map(|mes| PendenteResumo {
                     mes_fatura: mes,
                     total: self
                         .total_da_fatura(&cartao.id, mes)
-                        .unwrap_or(Centavos(0)),
+                        .expect("cartao do proprio estado"),
                     restante: self
                         .restante_da_fatura(&cartao.id, mes)
-                        .unwrap_or(Centavos(0)),
+                        .expect("cartao do proprio estado"),
                     status: self
                         .status_da_fatura(&cartao.id, mes, hoje)
-                        .unwrap_or(StatusFatura::Vazia),
+                        .expect("cartao do proprio estado"),
                     vencimento: data_vencimento(mes, cartao),
                 })
                 .collect();
