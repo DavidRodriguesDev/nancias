@@ -12,8 +12,11 @@ fn android_main(app: android_activity::AndroidApp) {
         android_app: Some(app),
         ..crate::app::opcoes()
     };
+    // Sem `eprintln!`: no Android a saida padrao nao chega ao logcat e a
+    // activity fecharia sem deixar rastro. Deixar o Result propagar faz o
+    // unwind gerar um tombstone visivel em `adb logcat`.
     if let Err(erro) = crate::app::executar(opcoes) {
-        eprintln!("falha ao abrir a janela: {erro}");
+        panic!("falha ao abrir a janela: {erro}");
     }
 }
 

@@ -66,6 +66,8 @@ Decisões que valem a pena saber ao mexer no código:
 - `target_sdk_version = 34` e `Theme.Black.NoTitleBar` são propositais: no
   targetSdk 35 o Android 15 força edge-to-edge e o app desenharia sob a barra de
   status e o furo da câmera frontal. `tests/manifesto_android.rs` trava os dois.
+  Efeito colateral: a Play Store exige targetSdk ≥ 35 desde ago/2025, então este
+  APK é para instalação direta (GitHub Releases), não para a loja.
 
 ## Rodar no desktop
 
