@@ -5,6 +5,7 @@
 //! `&self` e devolve um novo `Estado`.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fmt;
 use std::str::FromStr;
 
@@ -493,97 +494,796 @@ pub fn mes_fatura_aberta(cartao: &Cartao, hoje: Data) -> Mes {
     mes_da_fatura(hoje, cartao)
 }
 
-pub fn exportar_backup(_estado: &Estado) -> String {
-    todo!()
+// ---- backup ----
+
+fn campo_backup<'a>(
+    obj: &'a serde_json::Map<String, serde_json::Value>,
+    nome: &str,
+) -> Result<&'a serde_json::Value, Erro> {
+    obj.get(nome)
+        .ok_or_else(|| Erro::BackupInvalido(format!("campo {nome} faltando")))
 }
 
-pub fn importar_backup(_texto: &str) -> Result<Estado, Erro> {
-    todo!()
+fn lista_backup<'a>(
+    obj: &'a serde_json::Map<String, serde_json::Value>,
+    nome: &str,
+) -> Result<&'a Vec<serde_json::Value>, Erro> {
+    campo_backup(obj, nome)?
+        .as_array()
+        .ok_or_else(|| Erro::BackupInvalido(format!("campo {nome} deve ser uma lista")))
+}
+
+fn objeto_item<'a>(
+    item: &'a serde_json::Value,
+    entidade: &str,
+) -> Result<&'a serde_json::Map<String, serde_json::Value>, Erro> {
+    item.as_object()
+        .ok_or_else(|| Erro::BackupInvalido(format!("{entidade} invalido")))
+}
+
+fn texto_backup(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    nome: &str,
+) -> Result<String, Erro> {
+    let texto = campo_backup(obj, nome)?
+        .as_str()
+        .ok_or_else(|| Erro::BackupInvalido(format!("campo {nome} invalido")))?;
+    if texto.is_empty() {
+        return Err(Erro::BackupInvalido(format!("campo {nome} invalido")));
+    }
+    Ok(texto.to_string())
+}
+
+fn descricao_backup(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    nome: &str,
+) -> Result<String, Erro> {
+    match obj.get(nome) {
+        None | Some(serde_json::Value::Null) => Ok(String::new()),
+        Some(serde_json::Value::String(s)) => Ok(s.clone()),
+        Some(_) => Err(Erro::BackupInvalido(format!("campo {nome} invalido"))),
+    }
+}
+
+fn inteiro_backup(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    nome: &str,
+) -> Result<i64, Erro> {
+    campo_backup(obj, nome)?
+        .as_i64()
+        .ok_or_else(|| Erro::BackupInvalido(format!("campo {nome} invalido")))
+}
+
+fn valor_backup(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    nome: &str,
+    minimo: i64,
+) -> Result<Centavos, Erro> {
+    let n = inteiro_backup(obj, nome)?;
+    if n < minimo || n > LIMITE_VALOR {
+        return Err(Erro::ValorInvalido);
+    }
+    Ok(Centavos(n))
+}
+
+fn dia_backup(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    nome: &str,
+) -> Result<u8, Erro> {
+    let n = inteiro_backup(obj, nome)?;
+    if !(1..=31).contains(&n) {
+        return Err(Erro::DiaInvalido);
+    }
+    Ok(n as u8)
+}
+
+fn data_backup(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    nome: &str,
+) -> Result<Data, Erro> {
+    campo_backup(obj, nome)?
+        .as_str()
+        .ok_or_else(|| Erro::BackupInvalido(format!("campo {nome} invalido")))?
+        .parse()
+}
+
+fn mes_backup(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    nome: &str,
+) -> Result<Mes, Erro> {
+    campo_backup(obj, nome)?
+        .as_str()
+        .ok_or_else(|| Erro::BackupInvalido(format!("campo {nome} invalido")))?
+        .parse()
+}
+
+fn id_unico(vistos: &mut HashSet<String>, id: String) -> Result<String, Erro> {
+    if !vistos.insert(id.clone()) {
+        return Err(Erro::IdRepetido(id));
+    }
+    Ok(id)
+}
+
+pub fn exportar_backup(estado: &Estado) -> String {
+    serde_json::json!({ "versao": 1, "estado": estado }).to_string()
+}
+
+pub fn importar_backup(texto: &str) -> Result<Estado, Erro> {
+    let dados: serde_json::Value = serde_json::from_str(texto)
+        .map_err(|e| Erro::BackupInvalido(format!("JSON quebrado: {e}")))?;
+    let raiz = dados
+        .as_object()
+        .ok_or_else(|| Erro::BackupInvalido("backup invalido".into()))?;
+
+    let versao = campo_backup(raiz, "versao")?
+        .as_u64()
+        .ok_or_else(|| Erro::BackupInvalido("versao invalida".into()))?;
+    if versao != 1 {
+        return Err(Erro::VersaoDesconhecida(versao as u32));
+    }
+
+    let estado = campo_backup(raiz, "estado")?
+        .as_object()
+        .ok_or_else(|| Erro::BackupInvalido("campo estado invalido".into()))?;
+
+    let saldo_inicial = {
+        let n = inteiro_backup(estado, "saldoInicial")?;
+        if n > LIMITE_VALOR {
+            return Err(Erro::ValorInvalido);
+        }
+        Centavos(n)
+    };
+
+    let mut cartoes = Vec::new();
+    let mut ids = HashSet::new();
+    for item in lista_backup(estado, "cartoes")? {
+        let obj = objeto_item(item, "cartao")?;
+        let id = id_unico(&mut ids, texto_backup(obj, "id")?)?;
+        let nome = texto_backup(obj, "nome")?;
+        let limite = valor_backup(obj, "limite", 0)?;
+        let dia_fechamento = dia_backup(obj, "diaFechamento")?;
+        let dia_vencimento = dia_backup(obj, "diaVencimento")?;
+        cartoes.push(Cartao {
+            id,
+            nome,
+            limite,
+            dia_fechamento,
+            dia_vencimento,
+        });
+    }
+    let cartoes_ids: HashSet<&str> = cartoes.iter().map(|c| c.id.as_str()).collect();
+
+    let mut entradas = Vec::new();
+    let mut ids = HashSet::new();
+    for item in lista_backup(estado, "entradas")? {
+        let obj = objeto_item(item, "entrada")?;
+        let id = id_unico(&mut ids, texto_backup(obj, "id")?)?;
+        let data = data_backup(obj, "data")?;
+        let valor = valor_backup(obj, "valor", 1)?;
+        let descricao = descricao_backup(obj, "descricao")?;
+        entradas.push(Entrada {
+            id,
+            data,
+            valor,
+            descricao,
+        });
+    }
+
+    let mut gastos_a_vista = Vec::new();
+    let mut ids = HashSet::new();
+    for item in lista_backup(estado, "gastosAVista")? {
+        let obj = objeto_item(item, "gasto")?;
+        let id = id_unico(&mut ids, texto_backup(obj, "id")?)?;
+        let data = data_backup(obj, "data")?;
+        let valor = valor_backup(obj, "valor", 1)?;
+        let descricao = descricao_backup(obj, "descricao")?;
+        gastos_a_vista.push(GastoAVista {
+            id,
+            data,
+            valor,
+            descricao,
+        });
+    }
+
+    let mut compras_cartao = Vec::new();
+    let mut ids = HashSet::new();
+    for item in lista_backup(estado, "comprasCartao")? {
+        let obj = objeto_item(item, "compra")?;
+        let id = id_unico(&mut ids, texto_backup(obj, "id")?)?;
+        let cartao_id = texto_backup(obj, "cartaoId")?;
+        if !cartoes_ids.contains(cartao_id.as_str()) {
+            return Err(Erro::CartaoInexistente(cartao_id));
+        }
+        let data = data_backup(obj, "data")?;
+        let valor_total = valor_backup(obj, "valorTotal", 1)?;
+        let parcelas = {
+            let n = inteiro_backup(obj, "parcelas")?;
+            if !(1..=60).contains(&n) {
+                return Err(Erro::ParcelasInvalidas);
+            }
+            n as u32
+        };
+        let descricao = descricao_backup(obj, "descricao")?;
+        compras_cartao.push(CompraCartao {
+            id,
+            cartao_id,
+            data,
+            valor_total,
+            parcelas,
+            descricao,
+        });
+    }
+
+    let mut pagamentos_fatura = Vec::new();
+    let mut ids = HashSet::new();
+    for item in lista_backup(estado, "pagamentosFatura")? {
+        let obj = objeto_item(item, "pagamento")?;
+        let id = id_unico(&mut ids, texto_backup(obj, "id")?)?;
+        let cartao_id = texto_backup(obj, "cartaoId")?;
+        if !cartoes_ids.contains(cartao_id.as_str()) {
+            return Err(Erro::CartaoInexistente(cartao_id));
+        }
+        let mes_fatura = mes_backup(obj, "mesFatura")?;
+        let data = data_backup(obj, "data")?;
+        let valor = valor_backup(obj, "valor", 1)?;
+        pagamentos_fatura.push(PagamentoFatura {
+            id,
+            cartao_id,
+            mes_fatura,
+            data,
+            valor,
+        });
+    }
+
+    let estado = Estado {
+        saldo_inicial,
+        cartoes,
+        entradas,
+        gastos_a_vista,
+        compras_cartao,
+        pagamentos_fatura,
+    };
+
+    for pagamento in &estado.pagamentos_fatura {
+        let pago = estado.pago_da_fatura(&pagamento.cartao_id, pagamento.mes_fatura)?;
+        let total = estado.total_da_fatura(&pagamento.cartao_id, pagamento.mes_fatura)?;
+        if pago.0 > total.0 {
+            return Err(Erro::FaturaPagaAcimaDoTotal);
+        }
+    }
+
+    Ok(estado)
 }
 
 // ---- métodos de Estado ----
 
+fn diferenca_em_meses(de: Mes, para: Mes) -> i32 {
+    (para.ano - de.ano) * 12 + (para.mes as i32 - de.mes as i32)
+}
+
+fn valor_valido(valor: Centavos) -> Result<Centavos, Erro> {
+    if valor.0 <= 0 || valor.0 > LIMITE_VALOR {
+        return Err(Erro::ValorInvalido);
+    }
+    Ok(valor)
+}
+
 impl Estado {
-    pub fn novo(_saldo_inicial: Centavos) -> Estado {
-        todo!()
+    fn achar_cartao(&self, id: &str) -> Result<&Cartao, Erro> {
+        self.cartoes
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| Erro::CartaoInexistente(id.to_string()))
+    }
+
+    fn meses_com_movimento(&self, cartao_id: &str) -> Result<Vec<Mes>, Erro> {
+        let cartao = self.achar_cartao(cartao_id)?;
+        let mut meses = Vec::new();
+        for compra in self.compras_cartao.iter().filter(|c| c.cartao_id == cartao_id) {
+            let inicio = mes_da_fatura(compra.data, cartao);
+            for k in 0..compra.parcelas {
+                meses.push(inicio.somar(k as i32));
+            }
+        }
+        for pagamento in self
+            .pagamentos_fatura
+            .iter()
+            .filter(|p| p.cartao_id == cartao_id)
+        {
+            meses.push(pagamento.mes_fatura);
+        }
+        meses.sort();
+        meses.dedup();
+        Ok(meses)
+    }
+
+    fn substituir_cartao(&self, cartao: Cartao) -> Estado {
+        let mut novo = self.clone();
+        for atual in novo.cartoes.iter_mut() {
+            if atual.id == cartao.id {
+                *atual = cartao.clone();
+            }
+        }
+        novo
+    }
+
+    fn substituir_entrada(&self, e: Entrada) -> Estado {
+        let mut novo = self.clone();
+        for atual in novo.entradas.iter_mut() {
+            if atual.id == e.id {
+                *atual = e.clone();
+            }
+        }
+        novo
+    }
+
+    fn substituir_gasto(&self, g: GastoAVista) -> Estado {
+        let mut novo = self.clone();
+        for atual in novo.gastos_a_vista.iter_mut() {
+            if atual.id == g.id {
+                *atual = g.clone();
+            }
+        }
+        novo
+    }
+
+    fn substituir_compra(&self, c: CompraCartao) -> Estado {
+        let mut novo = self.clone();
+        for atual in novo.compras_cartao.iter_mut() {
+            if atual.id == c.id {
+                *atual = c.clone();
+            }
+        }
+        novo
+    }
+
+    fn substituir_pagamento(&self, p: PagamentoFatura) -> Estado {
+        let mut novo = self.clone();
+        for atual in novo.pagamentos_fatura.iter_mut() {
+            if atual.id == p.id {
+                *atual = p.clone();
+            }
+        }
+        novo
+    }
+
+    pub fn novo(saldo_inicial: Centavos) -> Estado {
+        Estado {
+            saldo_inicial,
+            ..Estado::default()
+        }
     }
 
     // consultas
-    pub fn itens_da_fatura(&self, _cartao_id: &str, _mes: Mes) -> Result<Vec<ItemFatura>, Erro> {
-        todo!()
+    pub fn itens_da_fatura(&self, cartao_id: &str, mes: Mes) -> Result<Vec<ItemFatura>, Erro> {
+        let cartao = self.achar_cartao(cartao_id)?;
+        let mut itens = Vec::new();
+        for compra in self.compras_cartao.iter().filter(|c| c.cartao_id == cartao_id) {
+            let inicio = mes_da_fatura(compra.data, cartao);
+            let indice = diferenca_em_meses(inicio, mes);
+            if indice < 0 || indice as u32 >= compra.parcelas {
+                continue;
+            }
+            let valores = dividir_parcelas(compra.valor_total, compra.parcelas)?;
+            itens.push(ItemFatura {
+                compra_id: compra.id.clone(),
+                descricao: compra.descricao.clone(),
+                data: compra.data,
+                parcela: indice as u32 + 1,
+                total_parcelas: compra.parcelas,
+                valor: valores[indice as usize],
+            });
+        }
+        itens.sort_by(|a, b| (a.data, &a.compra_id).cmp(&(b.data, &b.compra_id)));
+        Ok(itens)
     }
-    pub fn total_da_fatura(&self, _cartao_id: &str, _mes: Mes) -> Result<Centavos, Erro> {
-        todo!()
+
+    pub fn total_da_fatura(&self, cartao_id: &str, mes: Mes) -> Result<Centavos, Erro> {
+        let itens = self.itens_da_fatura(cartao_id, mes)?;
+        Ok(Centavos(itens.iter().map(|i| i.valor.0).sum()))
     }
-    pub fn pago_da_fatura(&self, _cartao_id: &str, _mes: Mes) -> Result<Centavos, Erro> {
-        todo!()
+
+    pub fn pago_da_fatura(&self, cartao_id: &str, mes: Mes) -> Result<Centavos, Erro> {
+        Ok(Centavos(self.soma_pagamentos(cartao_id, mes, None)))
     }
-    pub fn restante_da_fatura(&self, _cartao_id: &str, _mes: Mes) -> Result<Centavos, Erro> {
-        todo!()
+
+    fn soma_pagamentos(&self, cartao_id: &str, mes: Mes, ignorar: Option<&str>) -> i64 {
+        self.pagamentos_fatura
+            .iter()
+            .filter(|p| p.cartao_id == cartao_id && p.mes_fatura == mes)
+            .filter(|p| Some(p.id.as_str()) != ignorar)
+            .map(|p| p.valor.0)
+            .sum()
     }
+
+    pub fn restante_da_fatura(&self, cartao_id: &str, mes: Mes) -> Result<Centavos, Erro> {
+        let total = self.total_da_fatura(cartao_id, mes)?;
+        let pago = self.pago_da_fatura(cartao_id, mes)?;
+        Ok(Centavos(total.0 - pago.0))
+    }
+
     pub fn status_da_fatura(
         &self,
-        _cartao_id: &str,
-        _mes: Mes,
-        _hoje: Data,
+        cartao_id: &str,
+        mes: Mes,
+        hoje: Data,
     ) -> Result<StatusFatura, Erro> {
-        todo!()
+        let cartao = self.achar_cartao(cartao_id)?;
+        let total = self.total_da_fatura(cartao_id, mes)?;
+        if total.0 == 0 {
+            return Ok(StatusFatura::Vazia);
+        }
+        let restante = self.restante_da_fatura(cartao_id, mes)?;
+        if restante.0 == 0 {
+            return Ok(StatusFatura::Paga);
+        }
+        if hoje > data_fechamento(mes, cartao) {
+            Ok(StatusFatura::Fechada)
+        } else {
+            Ok(StatusFatura::Aberta)
+        }
     }
-    pub fn faturas_pendentes(&self, _cartao_id: &str, _hoje: Data) -> Result<Vec<Mes>, Erro> {
-        todo!()
+
+    pub fn faturas_pendentes(&self, cartao_id: &str, hoje: Data) -> Result<Vec<Mes>, Erro> {
+        let cartao = self.achar_cartao(cartao_id)?;
+        let mes_aberta = mes_fatura_aberta(cartao, hoje);
+        let mut pendentes = Vec::new();
+        for mes in self.meses_com_movimento(cartao_id)? {
+            if mes > mes_aberta {
+                continue;
+            }
+            if self.restante_da_fatura(cartao_id, mes)?.0 > 0 {
+                pendentes.push(mes);
+            }
+        }
+        Ok(pendentes)
     }
-    pub fn situacao_da_compra(&self, _compra_id: &str) -> Result<SituacaoCompra, Erro> {
-        todo!()
+
+    pub fn situacao_da_compra(&self, compra_id: &str) -> Result<SituacaoCompra, Erro> {
+        let compra = self
+            .compras_cartao
+            .iter()
+            .find(|c| c.id == compra_id)
+            .ok_or_else(|| Erro::IdInexistente(compra_id.to_string()))?;
+        let cartao = self.achar_cartao(&compra.cartao_id)?;
+        let valores = dividir_parcelas(compra.valor_total, compra.parcelas)?;
+        let inicio = mes_da_fatura(compra.data, cartao);
+        let mut faltam = 0u32;
+        let mut valor_restante = 0i64;
+        for k in 0..compra.parcelas {
+            let mes = inicio.somar(k as i32);
+            if self.restante_da_fatura(&compra.cartao_id, mes)?.0 > 0 {
+                faltam += 1;
+                valor_restante += valores[k as usize].0;
+            }
+        }
+        let parcela_atual = if faltam == 0 {
+            compra.parcelas
+        } else {
+            compra.parcelas - faltam + 1
+        };
+        Ok(SituacaoCompra {
+            total_parcelas: compra.parcelas,
+            parcela_atual,
+            faltam,
+            valor_restante: Centavos(valor_restante),
+        })
     }
-    pub fn resumo(&self, _hoje: Data) -> Resumo {
-        todo!()
+
+    pub fn resumo(&self, hoje: Data) -> Resumo {
+        let na_conta = self.saldo_inicial.0
+            + self.entradas.iter().map(|e| e.valor.0).sum::<i64>()
+            - self.gastos_a_vista.iter().map(|g| g.valor.0).sum::<i64>()
+            - self.pagamentos_fatura.iter().map(|p| p.valor.0).sum::<i64>();
+
+        let mut cartoes = Vec::new();
+        let mut faturas_pendentes_total = 0i64;
+        let mut comprometido_futuro = 0i64;
+
+        for cartao in &self.cartoes {
+            let mes_aberta = mes_fatura_aberta(cartao, hoje);
+            let mut limite_usado = 0i64;
+            let mut pendente_total = 0i64;
+            let mut futuro_do_cartao = 0i64;
+
+            for mes in self.meses_com_movimento(&cartao.id).unwrap_or_default() {
+                let restante = self
+                    .restante_da_fatura(&cartao.id, mes)
+                    .unwrap_or(Centavos(0))
+                    .0;
+                limite_usado += restante;
+                if restante == 0 {
+                    continue;
+                }
+                if mes <= mes_aberta {
+                    pendente_total += restante;
+                } else {
+                    futuro_do_cartao += restante;
+                }
+            }
+
+            let pendentes = self
+                .faturas_pendentes(&cartao.id, hoje)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|mes| PendenteResumo {
+                    mes_fatura: mes,
+                    total: self
+                        .total_da_fatura(&cartao.id, mes)
+                        .unwrap_or(Centavos(0)),
+                    restante: self
+                        .restante_da_fatura(&cartao.id, mes)
+                        .unwrap_or(Centavos(0)),
+                    status: self
+                        .status_da_fatura(&cartao.id, mes, hoje)
+                        .unwrap_or(StatusFatura::Vazia),
+                    vencimento: data_vencimento(mes, cartao),
+                })
+                .collect();
+
+            faturas_pendentes_total += pendente_total;
+            comprometido_futuro += futuro_do_cartao;
+            cartoes.push(ResumoCartao {
+                cartao_id: cartao.id.clone(),
+                nome: cartao.nome.clone(),
+                limite: cartao.limite,
+                limite_usado: Centavos(limite_usado),
+                limite_disponivel: Centavos(cartao.limite.0 - limite_usado),
+                pendente_total: Centavos(pendente_total),
+                comprometido_futuro: Centavos(futuro_do_cartao),
+                pendentes,
+            });
+        }
+
+        Resumo {
+            na_conta: Centavos(na_conta),
+            faturas_pendentes_total: Centavos(faturas_pendentes_total),
+            livre: Centavos(na_conta - faturas_pendentes_total),
+            comprometido_futuro: Centavos(comprometido_futuro),
+            cartoes,
+        }
     }
 
     // operações
-    pub fn definir_saldo_inicial(&self, _valor: Centavos) -> Estado {
-        todo!()
+    pub fn definir_saldo_inicial(&self, valor: Centavos) -> Estado {
+        Estado {
+            saldo_inicial: valor,
+            ..self.clone()
+        }
     }
-    pub fn adicionar_cartao(&self, _cartao: Cartao) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn adicionar_cartao(&self, cartao: Cartao) -> Result<Estado, Erro> {
+        if self.cartoes.iter().any(|c| c.id == cartao.id) {
+            return Err(Erro::IdRepetido(cartao.id));
+        }
+        validar_cartao(&cartao)?;
+        let mut novo = self.clone();
+        novo.cartoes.push(cartao);
+        Ok(novo)
     }
-    pub fn editar_cartao(&self, _cartao: Cartao) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn editar_cartao(&self, cartao: Cartao) -> Result<Estado, Erro> {
+        self.achar_cartao(&cartao.id)?;
+        validar_cartao(&cartao)?;
+        Ok(self.substituir_cartao(cartao))
     }
-    pub fn remover_cartao(&self, _id: &str) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn remover_cartao(&self, id: &str) -> Result<Estado, Erro> {
+        self.achar_cartao(id)?;
+        let tem_compras = self.compras_cartao.iter().any(|c| c.cartao_id == id);
+        let tem_pagamentos = self.pagamentos_fatura.iter().any(|p| p.cartao_id == id);
+        if tem_compras || tem_pagamentos {
+            return Err(Erro::CartaoEmUso(id.to_string()));
+        }
+        let mut novo = self.clone();
+        novo.cartoes.retain(|c| c.id != id);
+        Ok(novo)
     }
-    pub fn adicionar_entrada(&self, _e: Entrada) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn adicionar_entrada(&self, e: Entrada) -> Result<Estado, Erro> {
+        if self.entradas.iter().any(|x| x.id == e.id) {
+            return Err(Erro::IdRepetido(e.id));
+        }
+        valor_valido(e.valor)?;
+        let mut novo = self.clone();
+        novo.entradas.push(e);
+        Ok(novo)
     }
-    pub fn editar_entrada(&self, _e: Entrada) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn editar_entrada(&self, e: Entrada) -> Result<Estado, Erro> {
+        if !self.entradas.iter().any(|x| x.id == e.id) {
+            return Err(Erro::IdInexistente(e.id));
+        }
+        valor_valido(e.valor)?;
+        Ok(self.substituir_entrada(e))
     }
-    pub fn adicionar_gasto_a_vista(&self, _g: GastoAVista) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn adicionar_gasto_a_vista(&self, g: GastoAVista) -> Result<Estado, Erro> {
+        if self.gastos_a_vista.iter().any(|x| x.id == g.id) {
+            return Err(Erro::IdRepetido(g.id));
+        }
+        valor_valido(g.valor)?;
+        let mut novo = self.clone();
+        novo.gastos_a_vista.push(g);
+        Ok(novo)
     }
-    pub fn editar_gasto_a_vista(&self, _g: GastoAVista) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn editar_gasto_a_vista(&self, g: GastoAVista) -> Result<Estado, Erro> {
+        if !self.gastos_a_vista.iter().any(|x| x.id == g.id) {
+            return Err(Erro::IdInexistente(g.id));
+        }
+        valor_valido(g.valor)?;
+        Ok(self.substituir_gasto(g))
     }
-    pub fn adicionar_compra_cartao(&self, _c: CompraCartao) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn adicionar_compra_cartao(&self, c: CompraCartao) -> Result<Estado, Erro> {
+        if self.compras_cartao.iter().any(|x| x.id == c.id) {
+            return Err(Erro::IdRepetido(c.id));
+        }
+        self.achar_cartao(&c.cartao_id)?;
+        valor_valido(c.valor_total)?;
+        if !(1..=60).contains(&c.parcelas) {
+            return Err(Erro::ParcelasInvalidas);
+        }
+        let mut novo = self.clone();
+        novo.compras_cartao.push(c);
+        Ok(novo)
     }
-    pub fn editar_compra_cartao(&self, _c: CompraCartao) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn editar_compra_cartao(&self, c: CompraCartao) -> Result<Estado, Erro> {
+        let atual = self
+            .compras_cartao
+            .iter()
+            .find(|x| x.id == c.id)
+            .ok_or_else(|| Erro::IdInexistente(c.id.clone()))?;
+        let cartao_antigo = atual.cartao_id.clone();
+        self.achar_cartao(&c.cartao_id)?;
+        valor_valido(c.valor_total)?;
+        if !(1..=60).contains(&c.parcelas) {
+            return Err(Erro::ParcelasInvalidas);
+        }
+        let novo = self.substituir_compra(c.clone());
+        // A edicao nao pode deixar fatura com pagamento acima do novo total,
+        // nem no cartao de origem nem no de destino.
+        for cartao_id in [cartao_antigo, c.cartao_id.clone()] {
+            let mut meses: Vec<Mes> = self
+                .pagamentos_fatura
+                .iter()
+                .filter(|p| p.cartao_id == cartao_id)
+                .map(|p| p.mes_fatura)
+                .collect();
+            meses.sort();
+            meses.dedup();
+            for mes in meses {
+                let pago = self.pago_da_fatura(&cartao_id, mes)?.0;
+                let total_antes = self.total_da_fatura(&cartao_id, mes)?.0;
+                let total_depois = novo.total_da_fatura(&cartao_id, mes)?.0;
+                if pago > total_depois && pago <= total_antes {
+                    return Err(Erro::FaturaPagaAcimaDoTotal);
+                }
+            }
+        }
+        Ok(novo)
     }
+
     pub fn pagar_fatura(
         &self,
-        _id: &str,
-        _cartao_id: &str,
-        _mes_fatura: Mes,
-        _data: Data,
-        _valor: Option<Centavos>,
+        id: &str,
+        cartao_id: &str,
+        mes_fatura: Mes,
+        data: Data,
+        valor: Option<Centavos>,
     ) -> Result<Estado, Erro> {
-        todo!()
+        if self.pagamentos_fatura.iter().any(|p| p.id == id) {
+            return Err(Erro::IdRepetido(id.to_string()));
+        }
+        self.achar_cartao(cartao_id)?;
+        let total = self.total_da_fatura(cartao_id, mes_fatura)?;
+        if total.0 == 0 {
+            return Err(Erro::FaturaVazia);
+        }
+        let restante = self.restante_da_fatura(cartao_id, mes_fatura)?;
+        if restante.0 == 0 {
+            return Err(Erro::FaturaJaPaga);
+        }
+        let valor = valor.unwrap_or(restante);
+        valor_valido(valor)?;
+        if valor > restante {
+            return Err(Erro::PagamentoAcimaDoRestante);
+        }
+        let mut novo = self.clone();
+        novo.pagamentos_fatura.push(PagamentoFatura {
+            id: id.to_string(),
+            cartao_id: cartao_id.to_string(),
+            mes_fatura,
+            data,
+            valor,
+        });
+        Ok(novo)
     }
-    pub fn editar_pagamento(&self, _p: PagamentoFatura) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn editar_pagamento(&self, p: PagamentoFatura) -> Result<Estado, Erro> {
+        if !self.pagamentos_fatura.iter().any(|x| x.id == p.id) {
+            return Err(Erro::IdInexistente(p.id));
+        }
+        valor_valido(p.valor)?;
+        let total = self.total_da_fatura(&p.cartao_id, p.mes_fatura)?;
+        if total.0 == 0 {
+            return Err(Erro::FaturaVazia);
+        }
+        let pago_sem_este = self.soma_pagamentos(&p.cartao_id, p.mes_fatura, Some(&p.id));
+        if p.valor.0 > total.0 - pago_sem_este {
+            return Err(Erro::PagamentoAcimaDoRestante);
+        }
+        Ok(self.substituir_pagamento(p))
     }
-    pub fn remover_lancamento(&self, _tipo: TipoLancamento, _id: &str) -> Result<Estado, Erro> {
-        todo!()
+
+    pub fn remover_lancamento(&self, tipo: TipoLancamento, id: &str) -> Result<Estado, Erro> {
+        match tipo {
+            TipoLancamento::Entrada => {
+                if !self.entradas.iter().any(|x| x.id == id) {
+                    return Err(Erro::IdInexistente(id.to_string()));
+                }
+                let mut novo = self.clone();
+                novo.entradas.retain(|x| x.id != id);
+                Ok(novo)
+            }
+            TipoLancamento::AVista => {
+                if !self.gastos_a_vista.iter().any(|x| x.id == id) {
+                    return Err(Erro::IdInexistente(id.to_string()));
+                }
+                let mut novo = self.clone();
+                novo.gastos_a_vista.retain(|x| x.id != id);
+                Ok(novo)
+            }
+            TipoLancamento::Compra => {
+                let compra = self
+                    .compras_cartao
+                    .iter()
+                    .find(|x| x.id == id)
+                    .ok_or_else(|| Erro::IdInexistente(id.to_string()))?;
+                let cartao_id = compra.cartao_id.clone();
+                let mut novo = self.clone();
+                novo.compras_cartao.retain(|x| x.id != id);
+
+                let mut meses: Vec<Mes> = self
+                    .pagamentos_fatura
+                    .iter()
+                    .filter(|p| p.cartao_id == cartao_id)
+                    .map(|p| p.mes_fatura)
+                    .collect();
+                meses.sort();
+                meses.dedup();
+                for mes in meses {
+                    let pago = self.pago_da_fatura(&cartao_id, mes)?.0;
+                    let total_depois = novo.total_da_fatura(&cartao_id, mes)?.0;
+                    if pago > total_depois {
+                        return Err(Erro::FaturaPagaAcimaDoTotal);
+                    }
+                }
+                Ok(novo)
+            }
+            TipoLancamento::Pagamento => {
+                if !self.pagamentos_fatura.iter().any(|x| x.id == id) {
+                    return Err(Erro::IdInexistente(id.to_string()));
+                }
+                let mut novo = self.clone();
+                novo.pagamentos_fatura.retain(|x| x.id != id);
+                Ok(novo)
+            }
+        }
     }
+}
+
+fn validar_cartao(cartao: &Cartao) -> Result<(), Erro> {
+    if cartao.nome.trim().is_empty() {
+        return Err(Erro::NomeVazio);
+    }
+    if cartao.limite.0 < 0 || cartao.limite.0 > LIMITE_VALOR {
+        return Err(Erro::ValorInvalido);
+    }
+    if !(1..=31).contains(&cartao.dia_fechamento) || !(1..=31).contains(&cartao.dia_vencimento) {
+        return Err(Erro::DiaInvalido);
+    }
+    Ok(())
 }
