@@ -101,8 +101,14 @@ fn dias_invalidos_no_cartao_nao_entram_em_panic() {
 
 #[test]
 fn data_novo_rejeita_datas_e_meses_invalidos() {
-    assert!(matches!(Data::novo(2026, 2, 30), Err(Erro::DataInvalida(_))));
-    assert!(matches!(Data::novo(2026, 13, 1), Err(Erro::DataInvalida(_))));
+    assert!(matches!(
+        Data::novo(2026, 2, 30),
+        Err(Erro::DataInvalida(_))
+    ));
+    assert!(matches!(
+        Data::novo(2026, 13, 1),
+        Err(Erro::DataInvalida(_))
+    ));
     assert!(matches!(Data::novo(2026, 1, 0), Err(Erro::DataInvalida(_))));
     assert!(matches!(Mes::novo(2026, 13), Err(Erro::MesInvalido(_))));
     // 2024-02-29 e bissexto valido.
@@ -111,17 +117,32 @@ fn data_novo_rejeita_datas_e_meses_invalidos() {
 
 #[test]
 fn from_str_rejeita_formatos_invalidos() {
-    assert!(matches!("2026-02-30".parse::<Data>(), Err(Erro::DataInvalida(_))));
-    assert!(matches!("2026-13-01".parse::<Data>(), Err(Erro::DataInvalida(_))));
-    assert!(matches!("2026-1-1".parse::<Data>(), Err(Erro::DataInvalida(_))));
-    assert!(matches!("2026-13".parse::<Mes>(), Err(Erro::MesInvalido(_))));
+    assert!(matches!(
+        "2026-02-30".parse::<Data>(),
+        Err(Erro::DataInvalida(_))
+    ));
+    assert!(matches!(
+        "2026-13-01".parse::<Data>(),
+        Err(Erro::DataInvalida(_))
+    ));
+    assert!(matches!(
+        "2026-1-1".parse::<Data>(),
+        Err(Erro::DataInvalida(_))
+    ));
+    assert!(matches!(
+        "2026-13".parse::<Mes>(),
+        Err(Erro::MesInvalido(_))
+    ));
     assert!(matches!("2026-1".parse::<Mes>(), Err(Erro::MesInvalido(_))));
     assert!("2024-02-29".parse::<Data>().is_ok());
 }
 
 #[test]
 fn ano_fora_de_quatro_digitos_e_invalido() {
-    assert!(matches!(Data::novo(10000, 1, 1), Err(Erro::DataInvalida(_))));
+    assert!(matches!(
+        Data::novo(10000, 1, 1),
+        Err(Erro::DataInvalida(_))
+    ));
     assert!(matches!(Data::novo(-1, 1, 1), Err(Erro::DataInvalida(_))));
     assert!(matches!(Mes::novo(10000, 1), Err(Erro::MesInvalido(_))));
     assert!(matches!(Mes::novo(-1, 1), Err(Erro::MesInvalido(_))));

@@ -570,10 +570,7 @@ fn valor_backup(
     Ok(Centavos(n))
 }
 
-fn dia_backup(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    nome: &str,
-) -> Result<u8, Erro> {
+fn dia_backup(obj: &serde_json::Map<String, serde_json::Value>, nome: &str) -> Result<u8, Erro> {
     let n = inteiro_backup(obj, nome)?;
     if !(1..=31).contains(&n) {
         return Err(Erro::DiaInvalido);
@@ -581,20 +578,14 @@ fn dia_backup(
     Ok(n as u8)
 }
 
-fn data_backup(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    nome: &str,
-) -> Result<Data, Erro> {
+fn data_backup(obj: &serde_json::Map<String, serde_json::Value>, nome: &str) -> Result<Data, Erro> {
     campo_backup(obj, nome)?
         .as_str()
         .ok_or_else(|| Erro::BackupInvalido(format!("campo {nome} invalido")))?
         .parse()
 }
 
-fn mes_backup(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    nome: &str,
-) -> Result<Mes, Erro> {
+fn mes_backup(obj: &serde_json::Map<String, serde_json::Value>, nome: &str) -> Result<Mes, Erro> {
     campo_backup(obj, nome)?
         .as_str()
         .ok_or_else(|| Erro::BackupInvalido(format!("campo {nome} invalido")))?
@@ -788,7 +779,11 @@ impl Estado {
     fn meses_com_movimento(&self, cartao_id: &str) -> Result<Vec<Mes>, Erro> {
         let cartao = self.achar_cartao(cartao_id)?;
         let mut meses = Vec::new();
-        for compra in self.compras_cartao.iter().filter(|c| c.cartao_id == cartao_id) {
+        for compra in self
+            .compras_cartao
+            .iter()
+            .filter(|c| c.cartao_id == cartao_id)
+        {
             let inicio = mes_da_fatura(compra.data, cartao);
             for k in 0..compra.parcelas {
                 meses.push(inicio.somar(k as i32));
@@ -867,7 +862,11 @@ impl Estado {
     pub fn itens_da_fatura(&self, cartao_id: &str, mes: Mes) -> Result<Vec<ItemFatura>, Erro> {
         let cartao = self.achar_cartao(cartao_id)?;
         let mut itens = Vec::new();
-        for compra in self.compras_cartao.iter().filter(|c| c.cartao_id == cartao_id) {
+        for compra in self
+            .compras_cartao
+            .iter()
+            .filter(|c| c.cartao_id == cartao_id)
+        {
             let inicio = mes_da_fatura(compra.data, cartao);
             let indice = diferenca_em_meses(inicio, mes);
             if indice < 0 || indice >= compra.parcelas as i64 {
@@ -980,10 +979,13 @@ impl Estado {
     }
 
     pub fn resumo(&self, hoje: Data) -> Resumo {
-        let na_conta = self.saldo_inicial.0
-            + self.entradas.iter().map(|e| e.valor.0).sum::<i64>()
+        let na_conta = self.saldo_inicial.0 + self.entradas.iter().map(|e| e.valor.0).sum::<i64>()
             - self.gastos_a_vista.iter().map(|g| g.valor.0).sum::<i64>()
-            - self.pagamentos_fatura.iter().map(|p| p.valor.0).sum::<i64>();
+            - self
+                .pagamentos_fatura
+                .iter()
+                .map(|p| p.valor.0)
+                .sum::<i64>();
 
         let mut cartoes = Vec::new();
         let mut faturas_pendentes_total = 0i64;

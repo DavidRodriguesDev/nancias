@@ -80,19 +80,31 @@ fn estado_vazio_e_definir_saldo_inicial() {
 fn validacoes_de_cartao() {
     let estado = Estado::novo(Centavos(0));
     assert!(matches!(
-        estado.adicionar_cartao(Cartao { nome: "".into(), ..cartao() }),
+        estado.adicionar_cartao(Cartao {
+            nome: "".into(),
+            ..cartao()
+        }),
         Err(Erro::NomeVazio)
     ));
     assert!(matches!(
-        estado.adicionar_cartao(Cartao { limite: Centavos(-1), ..cartao() }),
+        estado.adicionar_cartao(Cartao {
+            limite: Centavos(-1),
+            ..cartao()
+        }),
         Err(Erro::ValorInvalido)
     ));
     assert!(matches!(
-        estado.adicionar_cartao(Cartao { dia_fechamento: 0, ..cartao() }),
+        estado.adicionar_cartao(Cartao {
+            dia_fechamento: 0,
+            ..cartao()
+        }),
         Err(Erro::DiaInvalido)
     ));
     assert!(matches!(
-        estado.adicionar_cartao(Cartao { dia_vencimento: 32, ..cartao() }),
+        estado.adicionar_cartao(Cartao {
+            dia_vencimento: 32,
+            ..cartao()
+        }),
         Err(Erro::DiaInvalido)
     ));
     let estado = estado.adicionar_cartao(cartao()).unwrap();
@@ -101,7 +113,9 @@ fn validacoes_de_cartao() {
 
 #[test]
 fn editar_cartao_preserva_id_e_aplica_campos() {
-    let estado = Estado::novo(Centavos(0)).adicionar_cartao(cartao()).unwrap();
+    let estado = Estado::novo(Centavos(0))
+        .adicionar_cartao(cartao())
+        .unwrap();
     let editado = Cartao {
         nome: "Novo".into(),
         dia_fechamento: 15,
@@ -113,21 +127,30 @@ fn editar_cartao_preserva_id_e_aplica_campos() {
     assert_eq!(estado.cartoes[0].dia_fechamento, 15);
     assert_eq!(estado.cartoes[0].limite, Centavos(500000));
     assert!(matches!(
-        estado.editar_cartao(Cartao { id: "x".into(), nome: "Z".into(), ..cartao() }),
+        estado.editar_cartao(Cartao {
+            id: "x".into(),
+            nome: "Z".into(),
+            ..cartao()
+        }),
         Err(Erro::CartaoInexistente(_))
     ));
 }
 
 #[test]
 fn remover_cartao_sem_lancamentos_ok_com_compras_erro() {
-    let estado = Estado::novo(Centavos(0)).adicionar_cartao(cartao()).unwrap();
+    let estado = Estado::novo(Centavos(0))
+        .adicionar_cartao(cartao())
+        .unwrap();
     let removido = estado.remover_cartao("c1").unwrap();
     assert!(removido.cartoes.is_empty());
 
     let estado = estado
         .adicionar_compra_cartao(compra("compra1", "c1", "2026-03-01", 10000, 1, "X"))
         .unwrap();
-    assert!(matches!(estado.remover_cartao("c1"), Err(Erro::CartaoEmUso(_))));
+    assert!(matches!(
+        estado.remover_cartao("c1"),
+        Err(Erro::CartaoEmUso(_))
+    ));
 }
 
 #[test]
@@ -147,40 +170,62 @@ fn remover_cartao_com_pagamentos_erro() {
             valor: Centavos(10000),
         }],
     };
-    assert!(matches!(estado.remover_cartao("c1"), Err(Erro::CartaoEmUso(_))));
+    assert!(matches!(
+        estado.remover_cartao("c1"),
+        Err(Erro::CartaoEmUso(_))
+    ));
 }
 
 #[test]
 fn adicionar_compra_valida_cartao_parcelas_e_valor() {
-    let estado = Estado::novo(Centavos(0)).adicionar_cartao(cartao()).unwrap();
+    let estado = Estado::novo(Centavos(0))
+        .adicionar_cartao(cartao())
+        .unwrap();
     let base = compra("compra1", "c1", "2026-03-01", 10000, 1, "X");
 
     assert!(matches!(
-        estado.adicionar_compra_cartao(CompraCartao { cartao_id: "zzz".into(), ..base.clone() }),
+        estado.adicionar_compra_cartao(CompraCartao {
+            cartao_id: "zzz".into(),
+            ..base.clone()
+        }),
         Err(Erro::CartaoInexistente(_))
     ));
     assert!(matches!(
-        estado.adicionar_compra_cartao(CompraCartao { parcelas: 0, ..base.clone() }),
+        estado.adicionar_compra_cartao(CompraCartao {
+            parcelas: 0,
+            ..base.clone()
+        }),
         Err(Erro::ParcelasInvalidas)
     ));
     assert!(matches!(
-        estado.adicionar_compra_cartao(CompraCartao { parcelas: 61, ..base.clone() }),
+        estado.adicionar_compra_cartao(CompraCartao {
+            parcelas: 61,
+            ..base.clone()
+        }),
         Err(Erro::ParcelasInvalidas)
     ));
     assert!(matches!(
-        estado.adicionar_compra_cartao(CompraCartao { valor_total: Centavos(0), ..base.clone() }),
+        estado.adicionar_compra_cartao(CompraCartao {
+            valor_total: Centavos(0),
+            ..base.clone()
+        }),
         Err(Erro::ValorInvalido)
     ));
     // Compra acima do limite e aceita.
     let grande = estado
-        .adicionar_compra_cartao(CompraCartao { valor_total: Centavos(1000000), ..base })
+        .adicionar_compra_cartao(CompraCartao {
+            valor_total: Centavos(1000000),
+            ..base
+        })
         .unwrap();
     assert_eq!(grande.compras_cartao.len(), 1);
 }
 
 #[test]
 fn id_repetido_e_erro() {
-    let estado = Estado::novo(Centavos(0)).adicionar_cartao(cartao()).unwrap();
+    let estado = Estado::novo(Centavos(0))
+        .adicionar_cartao(cartao())
+        .unwrap();
     assert!(matches!(
         estado.adicionar_cartao(cartao()),
         Err(Erro::IdRepetido(_))
@@ -197,13 +242,28 @@ fn pagamento_total_parcial_maior_que_restante_e_pagar_duas_vezes() {
 
     // Parcial
     let parcial = estado
-        .pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-15"), Some(Centavos(10000)))
+        .pagar_fatura(
+            "p1",
+            "c1",
+            m("2026-03"),
+            d("2026-03-15"),
+            Some(Centavos(10000)),
+        )
         .unwrap();
-    assert_eq!(parcial.restante_da_fatura("c1", m("2026-03")).unwrap(), Centavos(20000));
+    assert_eq!(
+        parcial.restante_da_fatura("c1", m("2026-03")).unwrap(),
+        Centavos(20000)
+    );
 
     // Maior que o restante
     assert!(matches!(
-        parcial.pagar_fatura("p2", "c1", m("2026-03"), d("2026-03-15"), Some(Centavos(30000))),
+        parcial.pagar_fatura(
+            "p2",
+            "c1",
+            m("2026-03"),
+            d("2026-03-15"),
+            Some(Centavos(30000))
+        ),
         Err(Erro::PagamentoAcimaDoRestante)
     ));
 
@@ -211,7 +271,10 @@ fn pagamento_total_parcial_maior_que_restante_e_pagar_duas_vezes() {
     let total = parcial
         .pagar_fatura("p2", "c1", m("2026-03"), d("2026-03-15"), None)
         .unwrap();
-    assert_eq!(total.restante_da_fatura("c1", m("2026-03")).unwrap(), Centavos(0));
+    assert_eq!(
+        total.restante_da_fatura("c1", m("2026-03")).unwrap(),
+        Centavos(0)
+    );
 
     // Pagar de novo e erro
     assert!(matches!(
@@ -222,7 +285,9 @@ fn pagamento_total_parcial_maior_que_restante_e_pagar_duas_vezes() {
 
 #[test]
 fn pagar_fatura_vazia_e_erro() {
-    let estado = Estado::novo(Centavos(1000000)).adicionar_cartao(cartao()).unwrap();
+    let estado = Estado::novo(Centavos(1000000))
+        .adicionar_cartao(cartao())
+        .unwrap();
     assert!(matches!(
         estado.pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-15"), None),
         Err(Erro::FaturaVazia)
@@ -253,10 +318,15 @@ fn pagar_tira_da_conta_e_nao_conta_duas_vezes() {
 
 #[test]
 fn editar_valor_ou_parcelas_da_compra_recalcula_faturas_e_resumo() {
-    let mut estado = Estado::novo(Centavos(0)).adicionar_cartao(cartao()).unwrap();
+    let mut estado = Estado::novo(Centavos(0))
+        .adicionar_cartao(cartao())
+        .unwrap();
     let original = compra("compra1", "c1", "2026-03-01", 30000, 1, "X");
     estado = estado.adicionar_compra_cartao(original.clone()).unwrap();
-    assert_eq!(estado.total_da_fatura("c1", m("2026-03")).unwrap(), Centavos(30000));
+    assert_eq!(
+        estado.total_da_fatura("c1", m("2026-03")).unwrap(),
+        Centavos(30000)
+    );
 
     let editada = CompraCartao {
         valor_total: Centavos(60000),
@@ -264,9 +334,18 @@ fn editar_valor_ou_parcelas_da_compra_recalcula_faturas_e_resumo() {
         ..original
     };
     estado = estado.editar_compra_cartao(editada).unwrap();
-    assert_eq!(estado.total_da_fatura("c1", m("2026-03")).unwrap(), Centavos(20000));
-    assert_eq!(estado.total_da_fatura("c1", m("2026-04")).unwrap(), Centavos(20000));
-    assert_eq!(estado.total_da_fatura("c1", m("2026-05")).unwrap(), Centavos(20000));
+    assert_eq!(
+        estado.total_da_fatura("c1", m("2026-03")).unwrap(),
+        Centavos(20000)
+    );
+    assert_eq!(
+        estado.total_da_fatura("c1", m("2026-04")).unwrap(),
+        Centavos(20000)
+    );
+    assert_eq!(
+        estado.total_da_fatura("c1", m("2026-05")).unwrap(),
+        Centavos(20000)
+    );
     let r = estado.resumo(d("2026-03-05"));
     assert_eq!(r.cartoes[0].limite_usado, Centavos(60000));
 }
@@ -278,21 +357,39 @@ fn editar_compra_nao_pode_deixar_fatura_paga_acima_do_novo_total() {
     let original = compra("compra1", "c1", "2026-03-01", 30000, 1, "X");
     estado = estado.adicionar_compra_cartao(original.clone()).unwrap();
     estado = estado
-        .pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-20"), Some(Centavos(30000)))
+        .pagar_fatura(
+            "p1",
+            "c1",
+            m("2026-03"),
+            d("2026-03-20"),
+            Some(Centavos(30000)),
+        )
         .unwrap();
 
     // Reduzir o total abaixo do ja pago deve ser rejeitado.
     assert!(matches!(
-        estado.editar_compra_cartao(CompraCartao { valor_total: Centavos(10000), ..original.clone() }),
+        estado.editar_compra_cartao(CompraCartao {
+            valor_total: Centavos(10000),
+            ..original.clone()
+        }),
         Err(Erro::FaturaPagaAcimaDoTotal)
     ));
 
     // Aumentar o total continua permitido.
     let estado = estado
-        .editar_compra_cartao(CompraCartao { valor_total: Centavos(40000), ..original })
+        .editar_compra_cartao(CompraCartao {
+            valor_total: Centavos(40000),
+            ..original
+        })
         .unwrap();
-    assert_eq!(estado.total_da_fatura("c1", m("2026-03")).unwrap(), Centavos(40000));
-    assert_eq!(estado.restante_da_fatura("c1", m("2026-03")).unwrap(), Centavos(10000));
+    assert_eq!(
+        estado.total_da_fatura("c1", m("2026-03")).unwrap(),
+        Centavos(40000)
+    );
+    assert_eq!(
+        estado.restante_da_fatura("c1", m("2026-03")).unwrap(),
+        Centavos(10000)
+    );
 }
 
 #[test]
@@ -307,17 +404,29 @@ fn editar_lancamento_de_id_inexistente_e_erro() {
 #[test]
 fn editar_e_remover_entrada_e_gasto_a_vista() {
     let mut estado = Estado::novo(Centavos(0));
-    estado = estado.adicionar_entrada(entrada("e1", "2026-03-01", 10000, "Sal")).unwrap();
-    estado = estado.adicionar_gasto_a_vista(gasto("g1", "2026-03-02", 5000, "Merc")).unwrap();
+    estado = estado
+        .adicionar_entrada(entrada("e1", "2026-03-01", 10000, "Sal"))
+        .unwrap();
+    estado = estado
+        .adicionar_gasto_a_vista(gasto("g1", "2026-03-02", 5000, "Merc"))
+        .unwrap();
 
-    estado = estado.editar_entrada(entrada("e1", "2026-03-01", 20000, "Sal")).unwrap();
+    estado = estado
+        .editar_entrada(entrada("e1", "2026-03-01", 20000, "Sal"))
+        .unwrap();
     assert_eq!(estado.entradas[0].valor, Centavos(20000));
-    estado = estado.editar_gasto_a_vista(gasto("g1", "2026-03-02", 5000, "Feira")).unwrap();
+    estado = estado
+        .editar_gasto_a_vista(gasto("g1", "2026-03-02", 5000, "Feira"))
+        .unwrap();
     assert_eq!(estado.gastos_a_vista[0].descricao, "Feira");
 
-    estado = estado.remover_lancamento(TipoLancamento::Entrada, "e1").unwrap();
+    estado = estado
+        .remover_lancamento(TipoLancamento::Entrada, "e1")
+        .unwrap();
     assert!(estado.entradas.is_empty());
-    estado = estado.remover_lancamento(TipoLancamento::AVista, "g1").unwrap();
+    estado = estado
+        .remover_lancamento(TipoLancamento::AVista, "g1")
+        .unwrap();
     assert!(estado.gastos_a_vista.is_empty());
 }
 
@@ -329,7 +438,13 @@ fn editar_pagamento_respeitando_o_restante() {
         .adicionar_compra_cartao(compra("compra1", "c1", "2026-03-01", 30000, 1, "X"))
         .unwrap();
     estado = estado
-        .pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-20"), Some(Centavos(10000)))
+        .pagar_fatura(
+            "p1",
+            "c1",
+            m("2026-03"),
+            d("2026-03-20"),
+            Some(Centavos(10000)),
+        )
         .unwrap();
 
     let p = PagamentoFatura {
@@ -340,9 +455,15 @@ fn editar_pagamento_respeitando_o_restante() {
         valor: Centavos(30000),
     };
     let estado = estado.editar_pagamento(p.clone()).unwrap();
-    assert_eq!(estado.restante_da_fatura("c1", m("2026-03")).unwrap(), Centavos(0));
+    assert_eq!(
+        estado.restante_da_fatura("c1", m("2026-03")).unwrap(),
+        Centavos(0)
+    );
 
-    let acima = PagamentoFatura { valor: Centavos(30001), ..p };
+    let acima = PagamentoFatura {
+        valor: Centavos(30001),
+        ..p
+    };
     assert!(matches!(
         estado.editar_pagamento(acima),
         Err(Erro::PagamentoAcimaDoRestante)
@@ -379,7 +500,10 @@ fn trocar_cartao_da_compra_segue_a_regra_de_superpagamento() {
 
     // Mover a compra paga para outro cartao deixaria a fatura de c1 superpaga.
     assert!(matches!(
-        estado.editar_compra_cartao(CompraCartao { cartao_id: "c2".into(), ..original }),
+        estado.editar_compra_cartao(CompraCartao {
+            cartao_id: "c2".into(),
+            ..original
+        }),
         Err(Erro::FaturaPagaAcimaDoTotal)
     ));
 }
@@ -393,10 +517,19 @@ fn trocar_cartao_da_compra_sem_pagamento_e_permitido() {
     estado = estado.adicionar_compra_cartao(original.clone()).unwrap();
 
     let estado = estado
-        .editar_compra_cartao(CompraCartao { cartao_id: "c2".into(), ..original })
+        .editar_compra_cartao(CompraCartao {
+            cartao_id: "c2".into(),
+            ..original
+        })
         .unwrap();
-    assert_eq!(estado.total_da_fatura("c1", m("2026-03")).unwrap(), Centavos(0));
-    assert_eq!(estado.total_da_fatura("c2", m("2026-03")).unwrap(), Centavos(30000));
+    assert_eq!(
+        estado.total_da_fatura("c1", m("2026-03")).unwrap(),
+        Centavos(0)
+    );
+    assert_eq!(
+        estado.total_da_fatura("c2", m("2026-03")).unwrap(),
+        Centavos(30000)
+    );
 }
 
 // SPEC JS: removerLancamento aceita tipo "pagamento" e "Id inexistente e erro"
@@ -411,13 +544,19 @@ fn remover_pagamento_devolve_o_restante_e_remover_id_inexistente_e_erro() {
     estado = estado
         .pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-20"), None)
         .unwrap();
-    assert_eq!(estado.restante_da_fatura("c1", m("2026-03")).unwrap(), Centavos(0));
+    assert_eq!(
+        estado.restante_da_fatura("c1", m("2026-03")).unwrap(),
+        Centavos(0)
+    );
 
     let estado = estado
         .remover_lancamento(TipoLancamento::Pagamento, "p1")
         .unwrap();
     assert!(estado.pagamentos_fatura.is_empty());
-    assert_eq!(estado.restante_da_fatura("c1", m("2026-03")).unwrap(), Centavos(30000));
+    assert_eq!(
+        estado.restante_da_fatura("c1", m("2026-03")).unwrap(),
+        Centavos(30000)
+    );
 
     for tipo in [
         TipoLancamento::Entrada,
@@ -441,23 +580,40 @@ fn pagar_fatura_com_id_repetido_e_erro() {
         .adicionar_compra_cartao(compra("compra1", "c1", "2026-03-01", 30000, 1, "X"))
         .unwrap();
     estado = estado
-        .pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-20"), Some(Centavos(10000)))
+        .pagar_fatura(
+            "p1",
+            "c1",
+            m("2026-03"),
+            d("2026-03-20"),
+            Some(Centavos(10000)),
+        )
         .unwrap();
     assert!(matches!(
-        estado.pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-21"), Some(Centavos(10000))),
+        estado.pagar_fatura(
+            "p1",
+            "c1",
+            m("2026-03"),
+            d("2026-03-21"),
+            Some(Centavos(10000))
+        ),
         Err(Erro::IdRepetido(_))
     ));
 }
 
 #[test]
 fn imutabilidade_estado_de_entrada_nao_muda() {
-    let inicial = Estado::novo(Centavos(100000)).adicionar_cartao(cartao()).unwrap();
+    let inicial = Estado::novo(Centavos(100000))
+        .adicionar_cartao(cartao())
+        .unwrap();
     let foto = inicial.clone();
 
     let _ = inicial.adicionar_entrada(entrada("e1", "2026-03-01", 10000, "Sal"));
     let _ = inicial.adicionar_gasto_a_vista(gasto("g1", "2026-03-01", 5000, "G"));
     let _ = inicial.adicionar_compra_cartao(compra("compra1", "c1", "2026-03-01", 10000, 2, "C"));
-    let _ = inicial.editar_cartao(Cartao { nome: "Mudou".into(), ..cartao() });
+    let _ = inicial.editar_cartao(Cartao {
+        nome: "Mudou".into(),
+        ..cartao()
+    });
     let _ = inicial.remover_cartao("c1");
     let _ = inicial.resumo(d("2026-03-05"));
 

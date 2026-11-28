@@ -50,7 +50,13 @@ fn estado_completo() -> Estado {
         })
         .unwrap();
     estado = estado
-        .pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-20"), Some(Centavos(10000)))
+        .pagar_fatura(
+            "p1",
+            "c1",
+            m("2026-03"),
+            d("2026-03-20"),
+            Some(Centavos(10000)),
+        )
         .unwrap();
     estado
 }
@@ -90,7 +96,10 @@ fn backup_ida_e_volta_devolve_estado_igual() {
 
 #[test]
 fn importar_backup_rejeita_json_quebrado() {
-    assert!(matches!(importar_backup("{nao json"), Err(Erro::BackupInvalido(_))));
+    assert!(matches!(
+        importar_backup("{nao json"),
+        Err(Erro::BackupInvalido(_))
+    ));
     assert!(matches!(importar_backup(""), Err(Erro::BackupInvalido(_))));
 }
 

@@ -43,5 +43,8 @@ fn ler_brl_rejeita_entradas_invalidas() {
 #[test]
 fn ler_brl_rejeita_valor_acima_do_limite() {
     // 10^12 centavos + 1 -> ValorInvalido.
-    assert!(matches!(ler_brl("10.000.000.000,01"), Err(Erro::ValorInvalido)));
+    assert!(matches!(
+        ler_brl("10.000.000.000,01"),
+        Err(Erro::ValorInvalido)
+    ));
 }
