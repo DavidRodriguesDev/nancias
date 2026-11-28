@@ -1,0 +1,102 @@
+# Nancias
+
+App de finanças pessoais 100% local para Android, escrito em Rust, com interface
+estilo terminal: fundo preto, texto branco, fonte monoespaçada.
+
+## Releases
+
+O APK assinado é publicado em
+**https://github.com/DavidRodriguesDev/nancias/releases**.
+
+Cada tag `vX.Y.Z` dispara o workflow [`.github/workflows/release.yml`](.github/workflows/release.yml),
+que roda os testes, compila o APK release para `aarch64-linux-android`, assina e
+anexa o arquivo ao GitHub Release.
+
+Para publicar uma versão:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Regras da tag:
+
+- Formato `vMAJOR.MINOR.PATCH`, sem zeros à esquerda (`v1.2.3`, não `v1.02.3`).
+- Cada componente até 255, porque o `versionCode` do Android os empacota em um byte.
+- O `versionCode` sai da tag: o workflow reescreve `[package] version` em
+  `nancias-app/Cargo.toml` antes do build (o `cargo-apk2` recusa `version_code`
+  declarado no `Cargo.toml`).
+- Tags só disparam o workflow a partir do branch padrão, então `release.yml`
+  precisa estar em `main` e os secrets abaixo precisam existir no repositório.
+
+Secrets obrigatórios (Settings → Secrets and variables → Actions):
+
+| Secret | Conteúdo |
+| --- | --- |
+| `ANDROID_KEYSTORE_B64` | keystore PKCS12 em base64 (`base64 -w0 nancias-release.jks`) |
+| `ANDROID_KEYSTORE_PASSWORD` | senha do keystore e da chave (devem ser iguais) |
+
+O `apksigner` é chamado sem `--ks-key-alias`, então o keystore deve ter uma única
+chave. Para gerar um novo:
+
+```sh
+keytool -genkeypair -keystore nancias-release.jks -storetype PKCS12 \
+  -alias nancias -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Nunca commite o `.jks` nem o APK: `.gitignore` já bloqueia `*.jks`, `*.keystore`
+e `*.apk`.
+
+## Estrutura
+
+| Crate | Papel |
+| --- | --- |
+| `nancias-core` | lógica pura: estado, faturas, parcelas, resumo, backup JSON. Sem UI, sem relógio. |
+| `nancias-app` | interface com egui/eframe; tela inicial em texto e entrada `android_main` para o APK. |
+
+As regras de negócio e a API pública estão em [`SPEC.md`](SPEC.md).
+
+Decisões que valem a pena saber ao mexer no código:
+
+- Dinheiro em centavos (`i64`), nunca `f64`.
+- Nada lê o relógio: `hoje` entra como parâmetro.
+- Operações devolvem um novo `Estado`; o estado atual nunca é alterado no lugar.
+- O layout das telas é texto puro (`nancias-app/src/telas.rs`), testável sem abrir
+  janela; o eframe só pinta as linhas.
+
+## Rodar no desktop
+
+```sh
+cargo run -p nancias-app
+```
+
+Requisitos: Rust estável recente (edition 2024) e as bibliotecas de sistema do
+winit (X11/Wayland).
+
+## Verificação
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
+```
+
+Também é possível checar o caminho Android sem NDK:
+
+```sh
+rustup target add aarch64-linux-android
+cargo check --lib --target aarch64-linux-android -p nancias-app
+```
+
+## Gerar o APK localmente
+
+Precisa do Android SDK, do NDK (`ANDROID_HOME`/`ANDROID_NDK_HOME`) e do Java 17:
+
+```sh
+cargo install cargo-apk2 --locked
+cargo apk2 build --release --lib --manifest-path nancias-app/Cargo.toml
+```
+
+O APK sai em `target/release/apk/nancias.apk`. Para assinar localmente, exporte
+`CARGO_APK_RELEASE_KEYSTORE` (caminho do keystore) e
+`CARGO_APK_RELEASE_KEYSTORE_PASSWORD` antes do build.
