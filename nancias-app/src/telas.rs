@@ -11,10 +11,7 @@ pub fn inicio(estado: &Estado, hoje: Data) -> Vec<String> {
     let resumo = estado.resumo(hoje);
 
     let mut linhas = vec![
-        (
-            "na conta".to_string(),
-            formatar_brl(resumo.na_conta),
-        ),
+        ("na conta".to_string(), formatar_brl(resumo.na_conta)),
         (
             "faturas".to_string(),
             formatar_brl(resumo.faturas_pendentes_total),

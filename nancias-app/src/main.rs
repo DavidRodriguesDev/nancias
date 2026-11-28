@@ -48,16 +48,14 @@ impl eframe::App for Aplicativo {
         let moldura = egui::Frame::NONE
             .fill(egui::Color32::BLACK)
             .inner_margin(egui::Margin::same(16));
-        egui::CentralPanel::default()
-            .frame(moldura)
-            .show(ui, |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                let texto = self.linhas.join("\n");
-                ui.label(
-                    egui::RichText::new(texto)
-                        .monospace()
-                        .color(egui::Color32::WHITE),
-                );
-            });
+        egui::CentralPanel::default().frame(moldura).show(ui, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            let texto = self.linhas.join("\n");
+            ui.label(
+                egui::RichText::new(texto)
+                    .monospace()
+                    .color(egui::Color32::WHITE),
+            );
+        });
     }
 }
