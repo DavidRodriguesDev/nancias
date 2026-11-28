@@ -399,6 +399,56 @@ fn trocar_cartao_da_compra_sem_pagamento_e_permitido() {
     assert_eq!(estado.total_da_fatura("c2", m("2026-03")).unwrap(), Centavos(30000));
 }
 
+// SPEC JS: removerLancamento aceita tipo "pagamento" e "Id inexistente e erro"
+// vale para editar e remover.
+#[test]
+fn remover_pagamento_devolve_o_restante_e_remover_id_inexistente_e_erro() {
+    let mut estado = Estado::novo(Centavos(1000000));
+    estado = estado.adicionar_cartao(cartao()).unwrap();
+    estado = estado
+        .adicionar_compra_cartao(compra("compra1", "c1", "2026-03-01", 30000, 1, "X"))
+        .unwrap();
+    estado = estado
+        .pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-20"), None)
+        .unwrap();
+    assert_eq!(estado.restante_da_fatura("c1", m("2026-03")).unwrap(), Centavos(0));
+
+    let estado = estado
+        .remover_lancamento(TipoLancamento::Pagamento, "p1")
+        .unwrap();
+    assert!(estado.pagamentos_fatura.is_empty());
+    assert_eq!(estado.restante_da_fatura("c1", m("2026-03")).unwrap(), Centavos(30000));
+
+    for tipo in [
+        TipoLancamento::Entrada,
+        TipoLancamento::AVista,
+        TipoLancamento::Compra,
+        TipoLancamento::Pagamento,
+    ] {
+        assert!(matches!(
+            estado.remover_lancamento(tipo, "nada"),
+            Err(Erro::IdInexistente(_))
+        ));
+    }
+}
+
+// SPEC JS (convenções): ID repetido e erro, inclusive o id criado por pagarFatura.
+#[test]
+fn pagar_fatura_com_id_repetido_e_erro() {
+    let mut estado = Estado::novo(Centavos(1000000));
+    estado = estado.adicionar_cartao(cartao()).unwrap();
+    estado = estado
+        .adicionar_compra_cartao(compra("compra1", "c1", "2026-03-01", 30000, 1, "X"))
+        .unwrap();
+    estado = estado
+        .pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-20"), Some(Centavos(10000)))
+        .unwrap();
+    assert!(matches!(
+        estado.pagar_fatura("p1", "c1", m("2026-03"), d("2026-03-21"), Some(Centavos(10000))),
+        Err(Erro::IdRepetido(_))
+    ));
+}
+
 #[test]
 fn imutabilidade_estado_de_entrada_nao_muda() {
     let inicial = Estado::novo(Centavos(100000)).adicionar_cartao(cartao()).unwrap();
