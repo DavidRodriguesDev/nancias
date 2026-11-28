@@ -39,6 +39,21 @@ fn somar_meses_vira_o_ano_inclusive_negativo() {
     assert_eq!(m("2026-03").somar(-15), m("2024-12"));
 }
 
+// `somar` devolve `Mes` direto (sem Result); extremos nao podem entrar em
+// overflow nem gerar ano fora de 0000..=9999.
+#[test]
+fn somar_meses_extremos_saturam_sem_panic() {
+    assert_eq!(m("2026-01").somar(i32::MAX), m("9999-12"));
+    assert_eq!(m("2026-01").somar(i32::MIN), m("0000-01"));
+    assert_eq!(m("9999-12").somar(1), m("9999-12"));
+}
+
+#[test]
+fn data_vencimento_no_ano_limite_nao_entra_em_panic() {
+    let c = cartao(20, 10);
+    assert_eq!(data_vencimento(m("9999-12"), &c), d("9999-12-10"));
+}
+
 #[test]
 fn data_fechamento_limita_ao_ultimo_dia_do_mes() {
     let c = cartao(31, 10);

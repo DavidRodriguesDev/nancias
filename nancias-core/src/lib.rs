@@ -341,9 +341,12 @@ impl Mes {
         Ok(Mes { ano, mes })
     }
     pub fn somar(self, n: i32) -> Mes {
-        let total = self.ano * 12 + (self.mes as i32 - 1) + n;
+        let total = (self.ano as i64) * 12 + (self.mes as i64 - 1) + n as i64;
+        // Satura em 0000-01..=9999-12 para nunca sair do intervalo que
+        // `Mes::novo` aceita (o retorno nao tem Result).
+        let total = total.clamp(0, 9999 * 12 + 11);
         Mes {
-            ano: total.div_euclid(12),
+            ano: total.div_euclid(12) as i32,
             mes: total.rem_euclid(12) as u8 + 1,
         }
     }
