@@ -33,10 +33,17 @@ include_cplusplus_shared = true
 
 [package.metadata.android.sdk]
 min_sdk_version = 24
+# Sem target explicito o cargo-apk2 usa a plataforma mais alta do runner (>=35),
+# e no targetSdk 35 o Android 15 forca edge-to-edge: o conteudo passa a ser
+# desenhado atras da barra de status e do furo da camera frontal. 34 mantem o
+# conteudo dentro da area segura.
+target_sdk_version = 34
 
 [package.metadata.android.application]
 label = "Nancias"
-theme = "@android:style/Theme.NoTitleBar.Fullscreen"
+# Sem `Fullscreen`: a barra de status fica visivel e o conteudo comeca abaixo
+# dela, longe do furo da camera. O fundo continua preto.
+theme = "@android:style/Theme.Material.NoActionBar"
 # NativeActivity puro, sem fontes Java: o APK nao leva classes.dex.
 has_code = false
 
