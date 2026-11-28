@@ -32,15 +32,25 @@ pub fn inicio(estado: &Estado, hoje: Data) -> Vec<String> {
 /// Linha do prompt, com o cursor no fim. Sempre a ultima da tela.
 pub const PROMPT: &str = "> █";
 
-/// Tela provisoria de um comando ainda sem formulario.
-pub fn em_breve(comando: Comando) -> Vec<String> {
-    vec![
-        format!("> {}", comando.rotulo()),
-        String::new(),
-        "em construcao".to_string(),
-        String::new(),
-        PROMPT.to_string(),
-    ]
+/// Tela de backup: na exportacao mostra o JSON do estado para copiar; na
+/// importacao mostra o buffer onde o usuario cola um backup.
+pub fn backup(texto: &str, importar: bool) -> Vec<String> {
+    let mut saida = vec![format!("> {}", Comando::Backup.rotulo()), String::new()];
+    if importar {
+        saida.push("cole o JSON do backup e confirme:".to_string());
+    } else {
+        saida.push("copie o JSON abaixo para guardar um backup:".to_string());
+    }
+    saida.push(String::new());
+    saida.push(texto.to_string());
+    saida.push(String::new());
+    if importar {
+        saida.push("1 volta a exportar, OK importa, CANCELAR sai".to_string());
+    } else {
+        saida.push("2 importa um backup, CANCELAR sai".to_string());
+    }
+    saida.push(PROMPT.to_string());
+    saida
 }
 
 /// Tela de um formulario: todos os campos do quadro, o ativo com o cursor `█`

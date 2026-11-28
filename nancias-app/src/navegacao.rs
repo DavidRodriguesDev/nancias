@@ -7,6 +7,8 @@
 
 use nancias_core::Data;
 use nancias_core::Estado;
+use nancias_core::exportar_backup;
+use nancias_core::importar_backup;
 
 use crate::formulario::{Formulario, FormularioAberto};
 use crate::telas::{self, Alvo};
@@ -99,8 +101,12 @@ pub enum Modo {
     Confirmar {
         alvo: Alvo,
     },
-    /// Comando ainda sem tela propria (backup, passo seguinte).
-    EmBreve(Comando),
+    /// Backup: na exportacao mostra o JSON do estado; na importacao guarda o
+    /// JSON colado em `texto` ate o `Confirmar`.
+    Backup {
+        texto: String,
+        importar: bool,
+    },
 }
 
 /// Discriminante barato do `Modo`, para decidir o tratamento da acao sem
@@ -111,7 +117,7 @@ enum Tela {
     Formulario,
     Lista,
     Confirmar,
-    EmBreve,
+    Backup,
 }
 
 impl Tela {
@@ -121,7 +127,7 @@ impl Tela {
             Modo::Formulario(_) => Tela::Formulario,
             Modo::Lista { .. } => Tela::Lista,
             Modo::Confirmar { .. } => Tela::Confirmar,
-            Modo::EmBreve(_) => Tela::EmBreve,
+            Modo::Backup { .. } => Tela::Backup,
         }
     }
 }
@@ -172,7 +178,7 @@ impl Sessao {
             },
             Tela::Confirmar => self.confirma_remocao(acao),
             Tela::Formulario => self.teclado(acao),
-            Tela::EmBreve => false,
+            Tela::Backup => self.backup(acao),
         }
     }
 
@@ -265,6 +271,40 @@ impl Sessao {
         }
     }
 
+    /// `Digito(2)` vira modo importacao (buffer vazio); fora dela `Digito(1)`
+    /// volta a exportar. `Confirmar` na importacao troca o estado e devolve
+    /// `true` para persistir; erro vira `mensagem` sem tocar no estado.
+    fn backup(&mut self, acao: Acao) -> bool {
+        let Modo::Backup { texto, importar } = &mut self.modo else {
+            return false;
+        };
+        match acao {
+            Acao::Digito(2) if !*importar => {
+                *importar = true;
+                texto.clear();
+                self.mensagem = None;
+            }
+            Acao::Digito(1) if *importar => {
+                *importar = false;
+                *texto = exportar_backup(&self.estado);
+                self.mensagem = None;
+            }
+            Acao::Confirmar if *importar => match importar_backup(texto) {
+                Ok(novo) => {
+                    self.estado = novo;
+                    self.modo = Modo::Inicio;
+                    self.mensagem = None;
+                    return true;
+                }
+                Err(erro) => {
+                    self.mensagem = Some(erro.to_string());
+                }
+            },
+            _ => {}
+        }
+        false
+    }
+
     /// Linhas da tela atual, prontas para desenhar.
     pub fn linhas(&self) -> Vec<String> {
         let mut linhas = match &self.modo {
@@ -272,7 +312,7 @@ impl Sessao {
             Modo::Formulario(formulario) => telas::formulario(&self.estado, formulario),
             Modo::Lista { selecao } => telas::lista(&self.estado, selecao),
             Modo::Confirmar { alvo } => telas::confirmar_remocao(alvo),
-            Modo::EmBreve(comando) => telas::em_breve(*comando),
+            Modo::Backup { texto, importar } => telas::backup(texto, *importar),
         };
         if let Some(mensagem) = &self.mensagem {
             // Logo acima do prompt `> █`, que precisa continuar sendo a ultima.
@@ -303,7 +343,10 @@ impl Sessao {
             Comando::Lancamentos => Modo::Lista {
                 selecao: String::new(),
             },
-            outro => Modo::EmBreve(outro),
+            Comando::Backup => Modo::Backup {
+                texto: exportar_backup(&self.estado),
+                importar: false,
+            },
         };
         false
     }
