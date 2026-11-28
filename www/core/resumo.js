@@ -17,7 +17,7 @@ function resumoDoCartao(estado, cartao, hoje) {
   for (const mes of mesesComMovimento(estado, cartao.id)) {
     const restante = restanteDaFatura(estado, cartao.id, mes);
     limiteUsado += restante;
-    if (restante == 0) {
+    if (restante === 0) {
       continue;
     }
     if (mes <= mesAberta) {

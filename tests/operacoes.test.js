@@ -265,6 +265,40 @@ test("editar valor ou parcelas da compra recalcula faturas e resumo", () => {
   assert.equal(r.cartoes[0].limiteUsado, 60000);
 });
 
+test("editar compra nao pode deixar fatura paga acima do novo total", () => {
+  let estado = estadoVazio(1000000);
+  estado = adicionarCartao(estado, cartao());
+  estado = adicionarCompraCartao(estado, {
+    id: "compra1",
+    cartaoId: "c1",
+    data: "2026-03-01",
+    valorTotal: 30000,
+    parcelas: 1,
+    descricao: "X",
+  });
+  estado = pagarFatura(estado, {
+    id: "p1",
+    cartaoId: "c1",
+    mesFatura: "2026-03",
+    data: "2026-03-20",
+    valor: 30000,
+  });
+
+  // Reduzir o total abaixo do já pago deve ser rejeitado.
+  assert.throws(
+    () =>
+      editarLancamento(estado, "compra", "compra1", { valorTotal: 10000 }),
+    /acima do total/
+  );
+
+  // Aumentar o total continua permitido.
+  estado = editarLancamento(estado, "compra", "compra1", {
+    valorTotal: 40000,
+  });
+  assert.equal(totalDaFatura(estado, "c1", "2026-03"), 40000);
+  assert.equal(restanteDaFatura(estado, "c1", "2026-03"), 10000);
+});
+
 test("editar lancamento de id inexistente e erro", () => {
   const estado = estadoVazio();
   assert.throws(

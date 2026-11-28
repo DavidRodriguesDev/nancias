@@ -9,6 +9,7 @@ import {
   exigirValorPositivo,
 } from "./comum.js";
 import {
+  pagoDaFatura,
   pagoDaFaturaExcluindo,
   restanteDaFatura,
   totalDaFatura,
@@ -200,12 +201,27 @@ export function editarLancamento(estado, tipo, id, campos) {
     exigirValorPositivo(atualizado.valorTotal);
     exigirInteiro(atualizado.parcelas, "parcelas", { min: 1, max: 60 });
     atualizado.descricao = exigirDescricao(atualizado.descricao);
-    return {
+    const novoEstado = {
       ...estado,
       [colecao]: estado[colecao].map((lancamento) =>
         lancamento.id === id ? atualizado : lancamento
       ),
     };
+    // A edicao nao pode deixar nenhuma fatura com pagamento acima do novo total.
+    const mesesPagamento = new Set(
+      estado.pagamentosFatura
+        .filter((pagamento) => pagamento.cartaoId === atualizado.cartaoId)
+        .map((pagamento) => pagamento.mesFatura)
+    );
+    for (const mes of mesesPagamento) {
+      const pago = pagoDaFatura(estado, atualizado.cartaoId, mes);
+      const totalAntes = totalDaFatura(estado, atualizado.cartaoId, mes);
+      const totalDepois = totalDaFatura(novoEstado, atualizado.cartaoId, mes);
+      if (pago > totalDepois && pago <= totalAntes) {
+        throw new Error("edicao deixaria fatura com pagamento acima do total");
+      }
+    }
+    return novoEstado;
   }
 
   if (tipo === "pagamento") {
