@@ -1,6 +1,6 @@
 //! Telas do Nancias como texto puro, sem egui, para poder testar sem janela.
 
-use nancias_core::{Data, Estado, formatar_brl};
+use nancias_core::{Centavos, Data, Estado, TipoLancamento, formatar_brl};
 
 use crate::formulario::{Campo, FormularioAberto};
 use crate::navegacao::{COMANDOS, Comando};
@@ -95,6 +95,158 @@ pub fn formulario(estado: &Estado, aberto: &FormularioAberto) -> Vec<String> {
     saida.push("OK avanca, CANCELAR descarta".to_string());
     saida.push(PROMPT.to_string());
     saida
+}
+
+/// Um lancamento ja rotulado para a tela de lancamentos.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemLista {
+    pub tipo: TipoLancamento,
+    pub id: String,
+    pub data: Data,
+    pub valor: Centavos,
+    pub descricao: String,
+}
+
+/// O que a tela de lancamentos pode remover: um lancamento ou um cartao.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Alvo {
+    Lancamento(ItemLista),
+    Cartao { id: String, nome: String },
+}
+
+/// Rotulo PT-BR curto de um tipo de lancamento.
+pub fn rotulo_tipo(tipo: TipoLancamento) -> &'static str {
+    match tipo {
+        TipoLancamento::Entrada => "entrada",
+        TipoLancamento::AVista => "a vista",
+        TipoLancamento::Compra => "cartao",
+        TipoLancamento::Pagamento => "pagamento",
+    }
+}
+
+/// Todos os lancamentos do estado, na ordem das colecoes do core.
+pub fn itens(estado: &Estado) -> Vec<ItemLista> {
+    let mut itens = Vec::new();
+    for e in &estado.entradas {
+        itens.push(ItemLista {
+            tipo: TipoLancamento::Entrada,
+            id: e.id.clone(),
+            data: e.data,
+            valor: e.valor,
+            descricao: e.descricao.clone(),
+        });
+    }
+    for g in &estado.gastos_a_vista {
+        itens.push(ItemLista {
+            tipo: TipoLancamento::AVista,
+            id: g.id.clone(),
+            data: g.data,
+            valor: g.valor,
+            descricao: g.descricao.clone(),
+        });
+    }
+    for c in &estado.compras_cartao {
+        itens.push(ItemLista {
+            tipo: TipoLancamento::Compra,
+            id: c.id.clone(),
+            data: c.data,
+            valor: c.valor_total,
+            descricao: c.descricao.clone(),
+        });
+    }
+    for p in &estado.pagamentos_fatura {
+        itens.push(ItemLista {
+            tipo: TipoLancamento::Pagamento,
+            id: p.id.clone(),
+            data: p.data,
+            valor: p.valor,
+            descricao: format!("fatura {}", p.mes_fatura),
+        });
+    }
+    itens
+}
+
+/// Alvos numerados da tela de lancamentos: primeiro os lancamentos, depois
+/// os cartoes, na mesma ordem em que aparecem.
+pub fn selecionaveis(estado: &Estado) -> Vec<Alvo> {
+    let mut alvos: Vec<Alvo> = itens(estado).into_iter().map(Alvo::Lancamento).collect();
+    for cartao in &estado.cartoes {
+        alvos.push(Alvo::Cartao {
+            id: cartao.id.clone(),
+            nome: cartao.nome.clone(),
+        });
+    }
+    alvos
+}
+
+/// Tela de lancamentos: o numero de cada item, a data, o valor e a descricao,
+/// os cartoes logo abaixo e o buffer da selecao em curso.
+pub fn lista(estado: &Estado, selecao: &str) -> Vec<String> {
+    let mut saida = vec![
+        format!("> {}", Comando::Lancamentos.rotulo()),
+        String::new(),
+    ];
+
+    let itens = itens(estado);
+    if itens.is_empty() {
+        saida.push("sem lancamentos".to_string());
+    } else {
+        let largura_numero = itens.len().to_string().len();
+        let largura_valor = itens
+            .iter()
+            .map(|i| formatar_brl(i.valor).chars().count())
+            .max()
+            .unwrap_or(0);
+        for (indice, item) in itens.iter().enumerate() {
+            saida.push(format!(
+                "{:>largura_numero$} {} {:>largura_valor$} {} {}",
+                indice + 1,
+                item.data,
+                formatar_brl(item.valor),
+                rotulo_tipo(item.tipo),
+                item.descricao,
+            ));
+        }
+    }
+
+    if !estado.cartoes.is_empty() {
+        saida.push(String::new());
+        saida.push("cartoes".to_string());
+        let largura_numero = (itens.len() + estado.cartoes.len()).to_string().len();
+        for (indice, cartao) in estado.cartoes.iter().enumerate() {
+            saida.push(format!(
+                "{:>largura_numero$} {}",
+                itens.len() + indice + 1,
+                cartao.nome
+            ));
+        }
+    }
+
+    if !selecao.is_empty() {
+        saida.push(String::new());
+        saida.push(format!("selecionado: {selecao}"));
+    }
+
+    saida.push(String::new());
+    saida.push("numero + OK remove, CANCELAR sai".to_string());
+    saida.push(PROMPT.to_string());
+    saida
+}
+
+/// Linhas da confirmacao de remocao de um alvo.
+pub fn confirmar_remocao(alvo: &Alvo) -> Vec<String> {
+    let descricao = match alvo {
+        Alvo::Lancamento(item) if !item.descricao.trim().is_empty() => item.descricao.clone(),
+        Alvo::Lancamento(item) => format!("{} de {}", rotulo_tipo(item.tipo), item.data),
+        Alvo::Cartao { nome, .. } => format!("cartao {nome}"),
+    };
+    vec![
+        "> remover".to_string(),
+        String::new(),
+        format!("remover {descricao}? (OK / CANCELAR)"),
+        String::new(),
+        PROMPT.to_string(),
+    ]
 }
 
 /// Quadro do resumo: bordas e uma linha por cartao, todas da mesma largura.

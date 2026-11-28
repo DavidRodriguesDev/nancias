@@ -3,12 +3,13 @@
 //!
 //! A numeracao do menu segue a ordem natural do uso: o numero e o indice do
 //! comando em [`COMANDOS`] (1 lancar entrada, 2 gasto a vista, 3 comprar
-//! cartao, 4 pagar fatura, 5 cartoes, 6 backup).
+//! cartao, 4 pagar fatura, 5 cartoes, 6 lancamentos, 7 backup).
 
-use nancias_core::{Data, Estado};
+use nancias_core::Data;
+use nancias_core::Estado;
 
 use crate::formulario::{Formulario, FormularioAberto};
-use crate::telas;
+use crate::telas::{self, Alvo};
 
 /// Destinos alcancaveis a partir da tela inicial.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,17 +20,19 @@ pub enum Comando {
     ComprarCartao,
     PagarFatura,
     Cartoes,
+    Lancamentos,
     Backup,
 }
 
-/// Comandos do menu, na ordem dos numeros 1..=6. `Inicio` fica de fora: e a
+/// Comandos do menu, na ordem dos numeros 1..=7. `Inicio` fica de fora: e a
 /// tela onde o menu aparece, alcancada por `Voltar`.
-pub const COMANDOS: [Comando; 6] = [
+pub const COMANDOS: [Comando; 7] = [
     Comando::LancarEntrada,
     Comando::GastoAVista,
     Comando::ComprarCartao,
     Comando::PagarFatura,
     Comando::Cartoes,
+    Comando::Lancamentos,
     Comando::Backup,
 ];
 
@@ -37,7 +40,7 @@ impl Comando {
     /// Comando do menu para o digito `numero`, se houver.
     pub fn de_numero(numero: u8) -> Option<Comando> {
         match numero {
-            1..=6 => Some(COMANDOS[usize::from(numero - 1)]),
+            1..=7 => Some(COMANDOS[usize::from(numero - 1)]),
             _ => None,
         }
     }
@@ -51,7 +54,8 @@ impl Comando {
             Comando::ComprarCartao => 3,
             Comando::PagarFatura => 4,
             Comando::Cartoes => 5,
-            Comando::Backup => 6,
+            Comando::Lancamentos => 6,
+            Comando::Backup => 7,
         }
     }
 
@@ -64,6 +68,7 @@ impl Comando {
             Comando::ComprarCartao => "comprar cartao",
             Comando::PagarFatura => "pagar fatura",
             Comando::Cartoes => "cartoes",
+            Comando::Lancamentos => "lancamentos",
             Comando::Backup => "backup",
         }
     }
@@ -86,8 +91,39 @@ pub enum Modo {
     Inicio,
     /// Formulario em preenchimento pelo teclado do app.
     Formulario(FormularioAberto),
-    /// Comando ainda sem tela propria (cartoes e backup, passos seguintes).
+    /// Lista de lancamentos e cartoes, com o numero da selecao em digitacao.
+    Lista {
+        selecao: String,
+    },
+    /// Confirmacao da remocao do alvo escolhido na lista.
+    Confirmar {
+        alvo: Alvo,
+    },
+    /// Comando ainda sem tela propria (backup, passo seguinte).
     EmBreve(Comando),
+}
+
+/// Discriminante barato do `Modo`, para decidir o tratamento da acao sem
+/// manter um emprestimo de `self.modo` enquanto se chama `&mut self`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tela {
+    Inicio,
+    Formulario,
+    Lista,
+    Confirmar,
+    EmBreve,
+}
+
+impl Tela {
+    fn de(modo: &Modo) -> Tela {
+        match modo {
+            Modo::Inicio => Tela::Inicio,
+            Modo::Formulario(_) => Tela::Formulario,
+            Modo::Lista { .. } => Tela::Lista,
+            Modo::Confirmar { .. } => Tela::Confirmar,
+            Modo::EmBreve(_) => Tela::EmBreve,
+        }
+    }
 }
 
 /// Estado da interface: o estado do app, a tela atual e a ultima mensagem.
@@ -112,21 +148,97 @@ impl Sessao {
     /// Aplica uma acao. Devolve `true` quando o estado do app mudou e precisa
     /// ser persistido; navegacao e mensagens devolvem `false`.
     pub fn executa(&mut self, acao: Acao) -> bool {
+        if acao == Acao::Voltar {
+            self.modo = Modo::Inicio;
+            self.mensagem = None;
+            return false;
+        }
+        let tela = Tela::de(&self.modo);
+        match tela {
+            Tela::Inicio => match acao {
+                Acao::Comando(comando) => self.abre(comando),
+                Acao::Digito(numero) => match Comando::de_numero(numero) {
+                    Some(comando) => self.abre(comando),
+                    None => {
+                        self.mensagem = Some(format!("opcao invalida: {numero}"));
+                        false
+                    }
+                },
+                _ => false,
+            },
+            Tela::Lista => match acao {
+                Acao::Comando(comando) => self.abre(comando),
+                _ => self.lista(acao),
+            },
+            Tela::Confirmar => self.confirma_remocao(acao),
+            Tela::Formulario => self.teclado(acao),
+            Tela::EmBreve => false,
+        }
+    }
+
+    /// Digitos formam o numero do alvo; `Confirmar` abre a confirmacao; `Ponto`
+    /// e `Apagar` editam o buffer.
+    fn lista(&mut self, acao: Acao) -> bool {
+        let Modo::Lista { selecao } = &mut self.modo else {
+            return false;
+        };
         match acao {
-            Acao::Voltar => {
+            Acao::Digito(d) => selecao.push(char::from(b'0' + d)),
+            Acao::Apagar => {
+                selecao.pop();
+            }
+            Acao::Confirmar => {
+                let alvos = telas::selecionaveis(&self.estado);
+                let numero: usize = match selecao.parse() {
+                    Ok(n) => n,
+                    Err(_) => {
+                        self.mensagem = Some("informe o numero do item".to_string());
+                        return false;
+                    }
+                };
+                match alvos.get(numero.saturating_sub(1)) {
+                    Some(alvo) => {
+                        self.modo = Modo::Confirmar { alvo: alvo.clone() };
+                        self.mensagem = None;
+                    }
+                    None => {
+                        self.mensagem = Some(format!("item inexistente: {numero}"));
+                    }
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// `Confirmar` remove o alvo e volta ao inicio; qualquer outra tecla
+    /// cancela e volta a lista.
+    fn confirma_remocao(&mut self, acao: Acao) -> bool {
+        let Modo::Confirmar { alvo } = &self.modo else {
+            return false;
+        };
+        if acao != Acao::Confirmar {
+            self.modo = Modo::Lista {
+                selecao: String::new(),
+            };
+            self.mensagem = None;
+            return false;
+        }
+        let resultado = match alvo {
+            Alvo::Lancamento(item) => self.estado.remover_lancamento(item.tipo, &item.id),
+            Alvo::Cartao { id, .. } => self.estado.remover_cartao(id),
+        };
+        match resultado {
+            Ok(novo) => {
+                self.estado = novo;
                 self.modo = Modo::Inicio;
                 self.mensagem = None;
+                true
+            }
+            Err(erro) => {
+                self.mensagem = Some(erro.to_string());
                 false
             }
-            Acao::Comando(comando) => self.abre(comando),
-            Acao::Digito(numero) if self.modo == Modo::Inicio => match Comando::de_numero(numero) {
-                Some(comando) => self.abre(comando),
-                None => {
-                    self.mensagem = Some(format!("opcao invalida: {numero}"));
-                    false
-                }
-            },
-            Acao::Digito(_) | Acao::Ponto | Acao::Apagar | Acao::Confirmar => self.teclado(acao),
         }
     }
 
@@ -158,6 +270,8 @@ impl Sessao {
         let mut linhas = match &self.modo {
             Modo::Inicio => telas::inicio(&self.estado, self.hoje),
             Modo::Formulario(formulario) => telas::formulario(&self.estado, formulario),
+            Modo::Lista { selecao } => telas::lista(&self.estado, selecao),
+            Modo::Confirmar { alvo } => telas::confirmar_remocao(alvo),
             Modo::EmBreve(comando) => telas::em_breve(*comando),
         };
         if let Some(mensagem) = &self.mensagem {
@@ -173,7 +287,7 @@ impl Sessao {
     pub fn pede_teclado_sistema(&self) -> bool {
         match &self.modo {
             Modo::Formulario(formulario) => formulario.atual_pede_teclado_sistema(),
-            Modo::Inicio | Modo::EmBreve(_) => false,
+            _ => false,
         }
     }
 
@@ -186,6 +300,9 @@ impl Sessao {
             Comando::ComprarCartao => Modo::Formulario(FormularioAberto::novo(Formulario::Compra)),
             Comando::PagarFatura => Modo::Formulario(FormularioAberto::novo(Formulario::Pagamento)),
             Comando::Cartoes => Modo::Formulario(FormularioAberto::novo(Formulario::Cartao)),
+            Comando::Lancamentos => Modo::Lista {
+                selecao: String::new(),
+            },
             outro => Modo::EmBreve(outro),
         };
         false

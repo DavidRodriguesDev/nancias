@@ -13,14 +13,14 @@ fn sessao() -> Sessao {
 }
 
 #[test]
-fn numeros_do_menu_vão_de_um_a_seis_na_ordem_dos_comandos() {
+fn numeros_do_menu_vão_de_um_a_sete_na_ordem_dos_comandos() {
     for (indice, comando) in COMANDOS.iter().enumerate() {
         let numero = indice as u8 + 1;
         assert_eq!(comando.numero(), numero);
         assert_eq!(Comando::de_numero(numero), Some(*comando));
     }
     assert_eq!(Comando::de_numero(0), None);
-    assert_eq!(Comando::de_numero(7), None);
+    assert_eq!(Comando::de_numero(8), None);
     assert!(COMANDOS.iter().all(|c| *c != Comando::Inicio));
 }
 
@@ -62,7 +62,7 @@ fn linha_tocavel_equivale_ao_digito_do_menu() {
 #[test]
 fn digito_fora_do_menu_mostra_mensagem_e_nao_muda_de_tela() {
     let mut sessao = sessao();
-    for numero in [0, 7, 8, 9] {
+    for numero in [0, 8, 9] {
         sessao.executa(Acao::Digito(numero));
         assert_eq!(sessao.modo, Modo::Inicio, "digito {numero}");
         let mensagem = sessao.mensagem.as_deref().unwrap_or_default();
