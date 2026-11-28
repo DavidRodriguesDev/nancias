@@ -110,6 +110,52 @@ fn importar_backup_rejeita_versao_ausente_ou_desconhecida() {
 }
 
 #[test]
+fn importar_backup_rejeita_versao_que_nao_e_inteiro_positivo() {
+    let estado = estado_completo();
+    let corpo = serde_json::to_string(&estado).unwrap();
+    for versao in ["1.5", "-1", "\"1\"", "null"] {
+        assert!(matches!(
+            importar_backup(&format!(r#"{{"versao":{versao},"estado":{corpo}}}"#)),
+            Err(Erro::BackupInvalido(_))
+        ));
+    }
+}
+
+#[test]
+fn importar_backup_rejeita_valores_e_dias_fora_de_faixa() {
+    let estado = estado_completo();
+    let base = serde_json::to_value(&estado).unwrap();
+
+    let mut valor = base.clone();
+    valor["entradas"][0]["valor"] = serde_json::json!(0);
+    assert!(matches!(
+        importar_backup(&format!(r#"{{"versao":1,"estado":{valor}}}"#)),
+        Err(Erro::ValorInvalido)
+    ));
+
+    let mut valor = base.clone();
+    valor["comprasCartao"][0]["parcelas"] = serde_json::json!(0);
+    assert!(matches!(
+        importar_backup(&format!(r#"{{"versao":1,"estado":{valor}}}"#)),
+        Err(Erro::ParcelasInvalidas)
+    ));
+
+    let mut valor = base.clone();
+    valor["cartoes"][0]["diaFechamento"] = serde_json::json!(0);
+    assert!(matches!(
+        importar_backup(&format!(r#"{{"versao":1,"estado":{valor}}}"#)),
+        Err(Erro::DiaInvalido)
+    ));
+
+    let mut valor = base;
+    valor["saldoInicial"] = serde_json::json!(1_000_000_000_001i64);
+    assert!(matches!(
+        importar_backup(&format!(r#"{{"versao":1,"estado":{valor}}}"#)),
+        Err(Erro::ValorInvalido)
+    ));
+}
+
+#[test]
 fn importar_backup_rejeita_campo_faltando_ou_estrutura_invalida() {
     let estado = estado_completo();
     let mut valor = serde_json::to_value(&estado).unwrap();
