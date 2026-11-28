@@ -37,6 +37,8 @@ min_sdk_version = 24
 [package.metadata.android.application]
 label = "Nancias"
 theme = "@android:style/Theme.NoTitleBar.Fullscreen"
+# NativeActivity puro, sem fontes Java: o APK nao leva classes.dex.
+has_code = false
 
 [[package.metadata.android.application.activity]]
 name = "android.app.NativeActivity"
