@@ -43,6 +43,9 @@ jobs:
           echo "SDK=$ANDROID_HOME"
           echo "NDK=$ANDROID_NDK_HOME"
 
+      - name: Testar antes de publicar
+        run: cargo test --workspace
+
       - name: Instalar cargo-apk2
         run: cargo install cargo-apk2 --locked
 
@@ -50,8 +53,9 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          if ! [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "tag '$tag' invalida: use vMAJOR.MINOR.PATCH"
+          # Cada componente sem zero a esquerda: o Cargo rejeita "1.02.3".
+          if ! [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "tag '$tag' invalida: use vMAJOR.MINOR.PATCH sem zeros a esquerda"
             exit 1
           fi
           major="${BASH_REMATCH[1]}"
@@ -67,6 +71,10 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           # O versionCode do APK sai daqui; a tag vira 0x01000000 | major << 16 | minor << 8 | patch.
           sed -i "s/^version = \"[^\"]*\"$/version = \"$version\"/" nancias-app/Cargo.toml
+          grep -qx "version = \"$version\"" nancias-app/Cargo.toml || {
+            echo "nao consegui reescrever a version em nancias-app/Cargo.toml"
+            exit 1
+          }
           echo "Version do APK: $version"
 
       - name: Decodificar o keystore
