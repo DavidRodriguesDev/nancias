@@ -1,5 +1,6 @@
 //! Navegacao: menu numerado, comandos tocaveis, cursor e voltar.
 
+use nancias_app::formulario::{Formulario, FormularioAberto};
 use nancias_app::navegacao::{Acao, COMANDOS, Comando, Modo, Sessao};
 use nancias_core::{Centavos, Data, Estado};
 
@@ -33,11 +34,14 @@ fn inicio_e_a_tela_inicial_com_o_prompt_por_ultimo() {
 }
 
 #[test]
-fn digito_do_menu_abre_o_comando_correspondente() {
+fn digito_do_menu_abre_o_formulario_correspondente() {
     let mut sessao = sessao();
     let mudou = sessao.executa(Acao::Digito(2));
     assert!(!mudou, "navegar nao altera o estado");
-    assert_eq!(sessao.modo, Modo::EmBreve(Comando::GastoAVista));
+    assert_eq!(
+        sessao.modo,
+        Modo::Formulario(FormularioAberto::novo(Formulario::Gasto))
+    );
 }
 
 #[test]
@@ -49,7 +53,10 @@ fn linha_tocavel_equivale_ao_digito_do_menu() {
     por_linha.executa(Acao::Comando(Comando::PagarFatura));
 
     assert_eq!(por_numero.modo, por_linha.modo);
-    assert_eq!(por_linha.modo, Modo::EmBreve(Comando::PagarFatura));
+    assert_eq!(
+        por_linha.modo,
+        Modo::Formulario(FormularioAberto::novo(Formulario::Pagamento))
+    );
 }
 
 #[test]

@@ -7,6 +7,7 @@
 
 use nancias_core::{Data, Estado};
 
+use crate::formulario::{Formulario, FormularioAberto};
 use crate::telas;
 
 /// Destinos alcancaveis a partir da tela inicial.
@@ -80,10 +81,12 @@ pub enum Acao {
 }
 
 /// Tela em que a sessao esta.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Modo {
     Inicio,
-    /// Comando ainda sem formulario proprio (preenchido nos passos seguintes).
+    /// Formulario em preenchimento pelo teclado do app.
+    Formulario(FormularioAberto),
+    /// Comando ainda sem tela propria (cartoes e backup, passos seguintes).
     EmBreve(Comando),
 }
 
@@ -93,7 +96,6 @@ pub struct Sessao {
     pub estado: Estado,
     pub hoje: Data,
     pub modo: Modo,
-    pub teclado_sistema: bool,
     pub mensagem: Option<String>,
 }
 
@@ -103,7 +105,6 @@ impl Sessao {
             estado,
             hoje,
             modo: Modo::Inicio,
-            teclado_sistema: false,
             mensagem: None,
         }
     }
@@ -125,15 +126,39 @@ impl Sessao {
                     false
                 }
             },
-            Acao::Digito(_) | Acao::Ponto | Acao::Apagar | Acao::Confirmar => false,
+            Acao::Digito(_) | Acao::Ponto | Acao::Apagar | Acao::Confirmar => self.teclado(acao),
+        }
+    }
+
+    /// Leva a acao ao formulario aberto. `true` quando o `Confirmar` do ultimo
+    /// campo aplicou a operacao no estado.
+    fn teclado(&mut self, acao: Acao) -> bool {
+        let Modo::Formulario(formulario) = &mut self.modo else {
+            return false;
+        };
+        self.mensagem = None;
+        if !formulario.tecla(acao) {
+            return false;
+        }
+        match formulario.confirma(&self.estado) {
+            Ok(novo) => {
+                self.estado = novo;
+                self.modo = Modo::Inicio;
+                true
+            }
+            Err(erro) => {
+                self.mensagem = Some(erro.to_string());
+                false
+            }
         }
     }
 
     /// Linhas da tela atual, prontas para desenhar.
     pub fn linhas(&self) -> Vec<String> {
-        let mut linhas = match self.modo {
+        let mut linhas = match &self.modo {
             Modo::Inicio => telas::inicio(&self.estado, self.hoje),
-            Modo::EmBreve(comando) => telas::em_breve(comando),
+            Modo::Formulario(formulario) => telas::formulario(&self.estado, formulario),
+            Modo::EmBreve(comando) => telas::em_breve(*comando),
         };
         if let Some(mensagem) = &self.mensagem {
             // Logo acima do prompt `> █`, que precisa continuar sendo a ultima.
@@ -143,16 +168,24 @@ impl Sessao {
         linhas
     }
 
-    /// `true` quando a tela atual tem um campo de descricao ativo, o unico
-    /// ponto em que o teclado do sistema deve aparecer.
+    /// `true` quando o campo ativo do formulario e de texto livre (descricao
+    /// ou nome), o unico ponto em que o teclado do sistema deve aparecer.
     pub fn pede_teclado_sistema(&self) -> bool {
-        self.teclado_sistema
+        match &self.modo {
+            Modo::Formulario(formulario) => formulario.atual_pede_teclado_sistema(),
+            Modo::Inicio | Modo::EmBreve(_) => false,
+        }
     }
 
     fn abre(&mut self, comando: Comando) -> bool {
         self.mensagem = None;
         self.modo = match comando {
             Comando::Inicio => Modo::Inicio,
+            Comando::LancarEntrada => Modo::Formulario(FormularioAberto::novo(Formulario::Entrada)),
+            Comando::GastoAVista => Modo::Formulario(FormularioAberto::novo(Formulario::Gasto)),
+            Comando::ComprarCartao => Modo::Formulario(FormularioAberto::novo(Formulario::Compra)),
+            Comando::PagarFatura => Modo::Formulario(FormularioAberto::novo(Formulario::Pagamento)),
+            Comando::Cartoes => Modo::Formulario(FormularioAberto::novo(Formulario::Cartao)),
             outro => Modo::EmBreve(outro),
         };
         false

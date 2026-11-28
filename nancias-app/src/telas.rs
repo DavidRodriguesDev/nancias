@@ -2,6 +2,7 @@
 
 use nancias_core::{Data, Estado, formatar_brl};
 
+use crate::formulario::{Campo, FormularioAberto};
 use crate::navegacao::{COMANDOS, Comando};
 
 const LARGURA_ROTULO_MIN: usize = 8;
@@ -40,6 +41,60 @@ pub fn em_breve(comando: Comando) -> Vec<String> {
         String::new(),
         PROMPT.to_string(),
     ]
+}
+
+/// Tela de um formulario: todos os campos do quadro, o ativo com o cursor `█`
+/// ao fim, e a previa resolvida do campo ativo (`= ...` ou `! ...`).
+pub fn formulario(estado: &Estado, aberto: &FormularioAberto) -> Vec<String> {
+    let mut saida = vec![format!("> {}", aberto.formulario.titulo()), String::new()];
+
+    let campos = aberto.formulario.campos();
+    let rotulos: Vec<&str> = campos
+        .iter()
+        .copied()
+        .map(crate::formulario::rotulo_de)
+        .collect();
+    let largura = rotulos.iter().map(|r| r.chars().count()).max().unwrap_or(0);
+
+    let mut linhas = Vec::with_capacity(campos.len());
+    for (indice, rotulo) in rotulos.iter().enumerate() {
+        let valor = if indice == aberto.campo {
+            format!("{}█", aberto.valores[indice])
+        } else {
+            aberto.valores[indice].clone()
+        };
+        linhas.push(format!("{rotulo:<largura$}  {valor}"));
+    }
+
+    let interno = linhas.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let borda = "─".repeat(interno);
+    saida.push(format!("┌{borda}┐"));
+    for linha in &linhas {
+        saida.push(format!("│ {linha} │"));
+    }
+    saida.push(format!("└{borda}┘"));
+
+    // O campo `cartao` recebe o numero da linha; a lista vem logo abaixo.
+    if campos.contains(&Campo::Cartao) {
+        saida.push(String::new());
+        if estado.cartoes.is_empty() {
+            saida.push("sem cartoes cadastrados".to_string());
+        } else {
+            for (indice, cartao) in estado.cartoes.iter().enumerate() {
+                saida.push(format!("{} {}", indice + 1, cartao.nome));
+            }
+        }
+    }
+
+    if !aberto.valor_atual().is_empty() {
+        saida.push(String::new());
+        saida.push(aberto.previa());
+    }
+
+    saida.push(String::new());
+    saida.push("OK avanca, CANCELAR descarta".to_string());
+    saida.push(PROMPT.to_string());
+    saida
 }
 
 /// Quadro do resumo: bordas e uma linha por cartao, todas da mesma largura.
