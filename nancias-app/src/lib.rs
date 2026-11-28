@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod armazenamento;
+pub mod navegacao;
 pub mod relogio;
 pub mod telas;
 

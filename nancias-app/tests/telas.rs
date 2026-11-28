@@ -1,3 +1,4 @@
+use nancias_app::navegacao::COMANDOS;
 use nancias_app::telas;
 use nancias_core::{Cartao, Centavos, CompraCartao, Data, Estado};
 
@@ -28,26 +29,36 @@ fn estado_com_cartao() -> Estado {
         .unwrap()
 }
 
+/// Só as linhas do quadro do resumo (da borda de cima ate a de baixo).
+fn quadro(linhas: &[String]) -> &[String] {
+    let fim = linhas
+        .iter()
+        .position(|l| l.starts_with('└'))
+        .expect("quadro fechado");
+    &linhas[..=fim]
+}
+
 #[test]
 fn quadro_tem_bordas_e_uma_linha_por_cartao() {
     let linhas = telas::inicio(&estado_com_cartao(), hoje());
-    assert_eq!(linhas.len(), 3 + 1 + 2);
+    let quadro = quadro(&linhas);
+    assert_eq!(quadro.len(), 3 + 1 + 2);
 
-    assert!(linhas[0].starts_with('┌'));
-    assert!(linhas[0].ends_with('┐'));
-    assert!(linhas.last().unwrap().starts_with('└'));
-    assert!(linhas.last().unwrap().ends_with('┘'));
+    assert!(quadro[0].starts_with('┌'));
+    assert!(quadro[0].ends_with('┐'));
+    assert!(quadro.last().unwrap().starts_with('└'));
+    assert!(quadro.last().unwrap().ends_with('┘'));
 
-    for linha in &linhas[1..linhas.len() - 1] {
+    for linha in &quadro[1..quadro.len() - 1] {
         assert!(linha.starts_with('│'));
         assert!(linha.ends_with('│'));
     }
 }
 
 #[test]
-fn todas_as_linhas_tem_a_mesma_largura() {
+fn todas_as_linhas_do_quadro_tem_a_mesma_largura() {
     let linhas = telas::inicio(&estado_com_cartao(), hoje());
-    let larguras: Vec<usize> = linhas.iter().map(|l| l.chars().count()).collect();
+    let larguras: Vec<usize> = quadro(&linhas).iter().map(|l| l.chars().count()).collect();
     assert!(
         larguras.windows(2).all(|par| par[0] == par[1]),
         "{larguras:?}"
@@ -66,7 +77,8 @@ fn mostra_na_conta_faturas_livre_e_cartao() {
 #[test]
 fn valores_formatados_e_alinhados_a_direita() {
     let linhas = telas::inicio(&estado_com_cartao(), hoje());
-    let corpo = &linhas[1..linhas.len() - 1];
+    let quadro = quadro(&linhas);
+    let corpo = &quadro[1..quadro.len() - 1];
 
     let mut rotulos = Vec::new();
     let mut valores = Vec::new();
@@ -107,7 +119,8 @@ fn valores_formatados_e_alinhados_a_direita() {
 fn sem_cartoes_mostra_so_as_tres_linhas() {
     let estado = Estado::novo(Centavos(5_000));
     let linhas = telas::inicio(&estado, hoje());
-    assert_eq!(linhas.len(), 3 + 2);
+    let quadro = quadro(&linhas);
+    assert_eq!(quadro.len(), 3 + 2);
     let texto = linhas.join("\n");
     assert!(texto.contains("na conta"));
     assert!(!texto.contains("Nubank"));
@@ -125,9 +138,10 @@ fn interno_da(linha: &str) -> Option<&str> {
     linha.strip_prefix("│ ")?.strip_suffix(" │")
 }
 
-/// Pares (rotulo, valor) das linhas do corpo, na mesma ordem do quadro.
+/// Pares (rotulo, valor) das linhas do corpo do quadro, na mesma ordem.
 fn pares_de_linhas(linhas: &[String]) -> Vec<(&str, &str)> {
-    let corpo = &linhas[1..linhas.len() - 1];
+    let quadro = quadro(linhas);
+    let corpo = &quadro[1..quadro.len() - 1];
     corpo
         .iter()
         .map(|linha| {
@@ -161,7 +175,7 @@ fn dois_cartoes_ganham_uma_linha_cada_na_ordem_do_estado() {
         .unwrap();
 
     let linhas = telas::inicio(&estado, hoje());
-    assert_eq!(linhas.len(), 3 + 2 + 2);
+    assert_eq!(quadro(&linhas).len(), 3 + 2 + 2);
 
     let rotulos: Vec<&str> = pares_de_linhas(&linhas)
         .iter()
@@ -190,8 +204,12 @@ fn valores_de_larguras_diferentes_terminam_na_mesma_coluna() {
     let linhas = telas::inicio(&estado_com_cartao(), hoje());
 
     // Largura do rotulo = 8 ("na conta"); largura do valor = 12 ("R$ 10.000,00").
+    let corpo: Vec<&str> = quadro(&linhas)[1..quadro(&linhas).len() - 1]
+        .iter()
+        .map(String::as_str)
+        .collect();
     assert_eq!(
-        linhas[1..linhas.len() - 1],
+        corpo,
         [
             "│ na conta  R$ 10.000,00 │",
             "│ faturas      R$ 300,00 │",
@@ -206,21 +224,22 @@ fn valor_grande_ultrapassa_o_minimo_e_a_moldura_acompanha() {
     // R$ 1.234.567,89 ocupa 15 colunas, alem da largura minima (10).
     let estado = Estado::novo(Centavos(123_456_789));
     let linhas = telas::inicio(&estado, hoje());
+    let quadro = quadro(&linhas);
 
     let interno = 8 + 15 + 4; // maior rotulo + maior valor + espacamentos
     let borda = "─".repeat(interno);
-    assert_eq!(linhas[0], format!("┌{borda}┐"), "{:?}", linhas[0]);
+    assert_eq!(quadro[0], format!("┌{borda}┐"), "{:?}", quadro[0]);
     assert_eq!(
-        linhas.last().map(String::as_str),
+        quadro.last().map(String::as_str),
         Some(&*format!("└{borda}┘"))
     );
 
-    let largura_da_borda = linhas[0].chars().count();
-    for linha in &linhas[1..linhas.len() - 1] {
+    let largura_da_borda = quadro[0].chars().count();
+    for linha in &quadro[1..quadro.len() - 1] {
         assert_eq!(linha.chars().count(), largura_da_borda, "{linha:?}");
     }
     // O maior valor fica sem espaco a esquerda, encostado na moldura direita.
-    assert!(linhas[1].ends_with("R$ 1.234.567,89 │"), "{:?}", linhas[1]);
+    assert!(quadro[1].ends_with("R$ 1.234.567,89 │"), "{:?}", quadro[1]);
 }
 
 #[test]
@@ -228,12 +247,17 @@ fn quadro_minimo_com_rotulos_e_valores_curto() {
     // R$ 50,00 (8 colunas) fica abaixo da largura minima de valor (10).
     let estado = Estado::novo(Centavos(5_000));
     let linhas = telas::inicio(&estado, hoje());
+    let quadro = quadro(&linhas);
 
     let interno = 8 + 10 + 4; // minimos: maior rotulo (8) + maior valor (10)
     let borda = "─".repeat(interno);
-    assert_eq!(linhas[0], format!("┌{borda}┐"), "{:?}", linhas[0]);
+    assert_eq!(quadro[0], format!("┌{borda}┐"), "{:?}", quadro[0]);
+    let corpo: Vec<&str> = quadro[1..quadro.len() - 1]
+        .iter()
+        .map(String::as_str)
+        .collect();
     assert_eq!(
-        linhas[1..linhas.len() - 1],
+        corpo,
         [
             "│ na conta    R$ 50,00 │",
             "│ faturas      R$ 0,00 │",
@@ -241,7 +265,7 @@ fn quadro_minimo_com_rotulos_e_valores_curto() {
         ][..]
     );
     assert_eq!(
-        linhas.last().map(String::as_str),
+        quadro.last().map(String::as_str),
         Some(&*format!("└{borda}┘"))
     );
 }
@@ -260,15 +284,63 @@ fn rotulo_largo_estica_a_coluna_e_a_moldura_acompanha() {
         .adicionar_cartao(cartao)
         .unwrap();
     let linhas = telas::inicio(&estado, hoje());
+    let quadro = quadro(&linhas);
 
     // Rotulo = 11 ("Cartao Roxo"), valor = 11 ("R$ 2.000,00").
     let interno = 11 + 11 + 4;
     let borda = "─".repeat(interno);
     let largura_da_borda = interno + 2;
 
-    assert_eq!(linhas[0], format!("┌{borda}┐"), "{:?}", linhas[0]);
-    for linha in &linhas[1..linhas.len() - 1] {
+    assert_eq!(quadro[0], format!("┌{borda}┐"), "{:?}", quadro[0]);
+    for linha in &quadro[1..quadro.len() - 1] {
         assert_eq!(linha.chars().count(), largura_da_borda, "{linha:?}");
     }
-    assert_eq!(linhas[4], "│ Cartao Roxo  R$ 2.000,00 │");
+    assert_eq!(quadro[4], "│ Cartao Roxo  R$ 2.000,00 │");
+}
+
+#[test]
+fn depois_do_quadro_vem_os_comandos_o_menu_e_o_cursor() {
+    let linhas = telas::inicio(&estado_com_cartao(), hoje());
+    let quadro = quadro(&linhas);
+    let resto = &linhas[quadro.len()..];
+
+    let comandos: Vec<&String> = resto
+        .iter()
+        .filter(|l| l.starts_with("> ") && !l.contains('█'))
+        .collect();
+    let esperados: Vec<String> = COMANDOS
+        .iter()
+        .map(|c| format!("> {}", c.rotulo()))
+        .collect();
+    assert_eq!(
+        comandos,
+        esperados.iter().collect::<Vec<&String>>(),
+        "{comandos:?}"
+    );
+    assert!(!resto.is_empty());
+}
+
+#[test]
+fn menu_tem_seis_linhas_numeradas_na_ordem_dos_comandos() {
+    let linhas = telas::inicio(&estado_com_cartao(), hoje());
+    let menu: Vec<String> = linhas
+        .iter()
+        .filter(|l| l.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        .cloned()
+        .collect();
+
+    let esperado: Vec<String> = COMANDOS
+        .iter()
+        .map(|c| format!("{} {}", c.numero(), c.rotulo()))
+        .collect();
+    assert_eq!(menu, esperado);
+}
+
+#[test]
+fn existe_exatamente_um_cursor_e_ele_e_a_ultima_linha() {
+    let linhas = telas::inicio(&estado_com_cartao(), hoje());
+    let com_cursor: Vec<&String> = linhas.iter().filter(|l| l.contains('█')).collect();
+    assert_eq!(com_cursor.len(), 1, "{com_cursor:?}");
+    assert_eq!(linhas.last().unwrap(), telas::PROMPT);
+    assert!(telas::PROMPT.ends_with('█'));
 }

@@ -10,9 +10,7 @@ const SEGUNDOS_POR_DIA: i64 = 86_400;
 
 /// Data de hoje em UTC. Fora do intervalo aceito por `Data`, satura.
 pub fn hoje_utc() -> Data {
-    let segundos = match std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-    {
+    let segundos = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
         Ok(depois) => i64::try_from(depois.as_secs()).unwrap_or(i64::MAX),
         // Relogio antes de 1970: nao acontece na pratica, mas nao pode entrar
         // em panico se acontecer.

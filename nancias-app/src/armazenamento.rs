@@ -20,7 +20,12 @@ pub fn carregar(dir: &Path) -> Result<Estado, String> {
     let texto = match fs::read_to_string(&caminho) {
         Ok(texto) => texto,
         Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => return Ok(Estado::default()),
-        Err(erro) => return Err(format!("nao foi possivel ler {}: {erro}", caminho.display())),
+        Err(erro) => {
+            return Err(format!(
+                "nao foi possivel ler {}: {erro}",
+                caminho.display()
+            ));
+        }
     };
     importar_backup(&texto).map_err(|erro| format!("{}: {erro}", caminho.display()))
 }

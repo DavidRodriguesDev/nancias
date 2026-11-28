@@ -9,13 +9,20 @@ fn estado_e_hoje_de_exemplo_renderizam_o_quadro_da_janela() {
     // O mesmo chamado que `Aplicativo::novo` faz na abertura da janela.
     let linhas = telas::inicio(&estado_exemplo(), hoje_exemplo());
 
-    assert!(linhas[0].starts_with('┌'));
-    assert!(linhas[0].ends_with('┐'));
-    assert!(linhas.last().unwrap().starts_with('└'));
-    assert!(linhas.last().unwrap().ends_with('┘'));
+    // O quadro do resumo vai da primeira borda ate a que fecha o quadro.
+    let fim = linhas
+        .iter()
+        .position(|l| l.starts_with('└'))
+        .expect("quadro fechado");
+    let quadro = &linhas[..=fim];
 
-    let largura = linhas[0].chars().count();
-    for linha in &linhas[1..linhas.len() - 1] {
+    assert!(quadro[0].starts_with('┌'));
+    assert!(quadro[0].ends_with('┐'));
+    assert!(quadro.last().unwrap().starts_with('└'));
+    assert!(quadro.last().unwrap().ends_with('┘'));
+
+    let largura = quadro[0].chars().count();
+    for linha in &quadro[1..quadro.len() - 1] {
         assert_eq!(linha.chars().count(), largura, "{linha:?}");
     }
 
