@@ -89,6 +89,16 @@ fn mes_fatura_aberta_equivale_a_mes_da_fatura_de_hoje() {
     assert_eq!(mes_fatura_aberta(&c, d("2026-06-12")), m("2026-07"));
 }
 
+// Cartao com campos publicos pode vir de JSON com dia invalido; as funcoes de
+// data nao podem entrar em panic, apenas limitar o dia ao mes.
+#[test]
+fn dias_invalidos_no_cartao_nao_entram_em_panic() {
+    let c = cartao(0, 0);
+    assert_eq!(data_fechamento(m("2026-03"), &c), d("2026-03-01"));
+    assert_eq!(data_vencimento(m("2026-03"), &c), d("2026-04-01"));
+    assert_eq!(mes_da_fatura(d("2026-03-01"), &c), m("2026-04"));
+}
+
 #[test]
 fn data_novo_rejeita_datas_e_meses_invalidos() {
     assert!(matches!(Data::novo(2026, 2, 30), Err(Erro::DataInvalida(_))));
@@ -107,6 +117,14 @@ fn from_str_rejeita_formatos_invalidos() {
     assert!(matches!("2026-13".parse::<Mes>(), Err(Erro::MesInvalido(_))));
     assert!(matches!("2026-1".parse::<Mes>(), Err(Erro::MesInvalido(_))));
     assert!("2024-02-29".parse::<Data>().is_ok());
+}
+
+#[test]
+fn ano_fora_de_quatro_digitos_e_invalido() {
+    assert!(matches!(Data::novo(10000, 1, 1), Err(Erro::DataInvalida(_))));
+    assert!(matches!(Data::novo(-1, 1, 1), Err(Erro::DataInvalida(_))));
+    assert!(matches!(Mes::novo(10000, 1), Err(Erro::MesInvalido(_))));
+    assert!(matches!(Mes::novo(-1, 1), Err(Erro::MesInvalido(_))));
 }
 
 #[test]
