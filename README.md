@@ -63,7 +63,7 @@ Decisões que valem a pena saber ao mexer no código:
 - Operações devolvem um novo `Estado`; o estado atual nunca é alterado no lugar.
 - O layout das telas é texto puro (`nancias-app/src/telas.rs`), testável sem abrir
   janela; o eframe só pinta as linhas.
-- `target_sdk_version = 34` e `Theme.Material.NoActionBar` são propositais: no
+- `target_sdk_version = 34` e `Theme.Black.NoTitleBar` são propositais: no
   targetSdk 35 o Android 15 força edge-to-edge e o app desenharia sob a barra de
   status e o furo da câmera frontal. `tests/manifesto_android.rs` trava os dois.
 

@@ -17,8 +17,8 @@ fn tema_nao_esconde_a_barra_de_status() {
         "tema fullscreen faz o conteudo invadir a area do furo da camera: {tema}"
     );
     assert!(
-        CARGO.contains("theme = \"@android:style/Theme.Material.NoActionBar\""),
-        "esperava um tema com barra de status visivel"
+        CARGO.contains("theme = \"@android:style/Theme.Black.NoTitleBar\""),
+        "esperava um tema sem action bar, com barra de status e fundo preto"
     );
 }
 

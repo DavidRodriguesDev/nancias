@@ -42,8 +42,9 @@ target_sdk_version = 34
 [package.metadata.android.application]
 label = "Nancias"
 # Sem `Fullscreen`: a barra de status fica visivel e o conteudo comeca abaixo
-# dela, longe do furo da camera. O fundo continua preto.
-theme = "@android:style/Theme.Material.NoActionBar"
+# dela, longe do furo da camera. `Black` tambem evita o flash de fundo cinza
+# do tema Material antes do primeiro frame.
+theme = "@android:style/Theme.Black.NoTitleBar"
 # NativeActivity puro, sem fontes Java: o APK nao leva classes.dex.
 has_code = false
 
