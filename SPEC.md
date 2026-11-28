@@ -1,188 +1,181 @@
-# Nancias
+# Nancias (Rust)
 
-App de finanças pessoais 100% local (sem internet, sem conta, sem servidor) para
-Android (Poco X7 Pro), empacotado em APK com Capacitor. Este documento é a fonte da
-verdade: os testes do `/tdd` saem daqui.
+App de finanças pessoais 100% local para Android (Poco X7 Pro, arm64), todo em Rust,
+com interface estilo terminal (fundo preto, texto branco, fonte monoespaçada).
 
-## Ideia central
-
-A fatura do cartão já é gasto do mês. O app mostra o que há na conta, o que está
-comprometido nas faturas em aberto e o que sobra de verdade ("livre").
-
-Exemplo: conta com 1.500,00, fatura do cartão A com 200,00 e do cartão B com 100,00
-→ livre = 1.200,00.
+Esta é a segunda versão. A primeira, em JS, está em `referencia-js/` e **é a referência
+de comportamento**: as regras de negócio estão em `referencia-js/SPEC.md` e os 54 testes
+em `referencia-js/tests/`. Este documento define só o que muda ao portar para Rust.
 
 ## Fases
 
-- **Fase 1 (`/tdd`)**: núcleo de lógica em `www/core/`. JS puro, só funções, sem DOM,
-  sem dependências, testado com `npm test`. É o único escopo do `/tdd`.
-- **Fase 2 (depois, fora do `/tdd`)**: interface em `www/` e APK com Capacitor.
+- **Fase 1 (`/tdd`)**: crate `nancias-core`, lógica pura, sem UI, testada com
+  `cargo test -p nancias-core`. É o único escopo do `/tdd`.
+- **Fase 2 (depois)**: crate `nancias-app`, UI estilo terminal com egui, rodando primeiro
+  no desktop.
+- **Fase 3 (depois)**: empacotar como APK.
 
 ---
 
-## Fase 1: núcleo
+## Fase 1: `nancias-core`
 
-### Convenções
+### Regras
 
-- ES modules (`"type": "module"` no `package.json`). Zero dependências.
-- Testes em `tests/*.test.js` com `node:test` e `node:assert/strict`.
-  `npm test` roda `node --test`.
-- Tudo é exportado por `www/core/index.js`. Os arquivos internos são livres.
-- Nomes de funções e campos em português, camelCase, sem acentos.
-- Dinheiro sempre em **centavos inteiros**. Datas como string `AAAA-MM-DD`.
-  Mês de fatura como string `AAAA-MM`.
-- O núcleo nunca lê o relógio nem o fuso: "hoje" entra como parâmetro.
-- Funções puras e imutáveis: nunca alteram o estado recebido, devolvem um novo.
-- Nenhum dado derivado é guardado no estado. Faturas, saldos e parcelas são sempre
-  calculados a partir dos lançamentos.
-- Erros: `throw new Error("mensagem em português")`.
-- IDs vêm de quem chama (a UI usa `crypto.randomUUID()`). ID repetido é erro.
+- Todas as regras de negócio de `referencia-js/SPEC.md` valem sem mudança: fechamento,
+  vencimento, divisão de parcelas, status de fatura, faturas pendentes, situação da
+  compra, resumo, validações e backup. Em dúvida, valem o SPEC JS e os testes JS.
+- Dependências: só `serde` (com `derive`) e `serde_json`. Mais nada.
+- Nenhum acesso a relógio ou fuso: `hoje` entra como parâmetro. Nada de `chrono`.
+- Dinheiro em centavos, `i64`. Valor acima de 10^12 centavos é `Erro::ValorInvalido`.
+- O estado nunca é alterado no lugar: toda operação recebe `&self` e devolve um novo
+  `Estado`. A imutabilidade é garantida pelo compilador, então não há teste para isso.
+- Testes de integração em `nancias-core/tests/*.rs`, usando só a API pública
+  (`use nancias_core::*`). Verificar erros por variante (`matches!`), nunca por texto.
 
-### Estado
+### O que muda em relação ao JS
 
-```js
-{
-  saldoInicial: 0,            // centavos, pode ser negativo
-  cartoes: [{ id, nome, limite, diaFechamento, diaVencimento }],
-  entradas: [{ id, data, valor, descricao }],
-  gastosAVista: [{ id, data, valor, descricao }],
-  comprasCartao: [{ id, cartaoId, data, valorTotal, parcelas, descricao }],
-  pagamentosFatura: [{ id, cartaoId, mesFatura, data, valor }]
+1. `hoje` é um `Data`, que só existe se for válido. Não há teste de `hoje` inválido.
+2. `importar_backup` também rejeita: ids repetidos dentro da mesma coleção, compra ou
+   pagamento apontando para cartão inexistente, e fatura com pago acima do total.
+3. `editar_compra_cartao` e `remover_lancamento` de compra devolvem
+   `Erro::FaturaPagaAcimaDoTotal` se deixarem alguma fatura com pago acima do novo total.
+   Trocar o `cartao_id` de uma compra segue a mesma regra.
+4. IDs repetidos continuam checados por coleção, não globalmente.
+5. O JSON do backup mantém o formato da versão JS (`camelCase`, datas como texto
+   `AAAA-MM-DD`, meses como `AAAA-MM`, `"versao": 1`), para ser compatível.
+
+### API pública
+
+O esqueleto abaixo (tipos e funções com `todo!()`) é criado **primeiro**, em um commit
+`chore:`. Os commits `spec:` só contêm testes. A implementação preenche o esqueleto
+sem mudar nenhuma assinatura.
+
+```rust
+// ---- erros ----
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Erro {
+    DataInvalida(String), MesInvalido(String), MoedaInvalida(String),
+    ValorInvalido, ParcelasInvalidas, DiaInvalido, NomeVazio,
+    IdRepetido(String), IdInexistente(String), CartaoInexistente(String),
+    CartaoEmUso(String), FaturaVazia, FaturaJaPaga, PagamentoAcimaDoRestante,
+    FaturaPagaAcimaDoTotal, BackupInvalido(String), VersaoDesconhecida(u32),
+}
+// impl Display (mensagens em português) e std::error::Error
+
+// ---- valores ----
+pub struct Centavos(pub i64);        // Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord
+pub struct Data { /* ano: i32, mes: u8, dia: u8 */ }   // Copy, Ord, Debug
+pub struct Mes  { /* ano: i32, mes: u8 */ }            // Copy, Ord, Debug
+// Data::novo(ano: i32, mes: u8, dia: u8) -> Result<Data, Erro>
+// Data: ano(), mes_do_ano(), dia(), mes() -> Mes; FromStr e Display "AAAA-MM-DD"
+// Mes::novo(ano: i32, mes: u8) -> Result<Mes, Erro>; somar(self, n: i32) -> Mes;
+// Mes::ultimo_dia(self) -> u8 (bissexto); FromStr e Display "AAAA-MM"
+
+// ---- entidades (campos públicos; Clone, Debug, PartialEq, Serialize, Deserialize) ----
+pub struct Cartao { pub id: String, pub nome: String, pub limite: Centavos,
+                    pub dia_fechamento: u8, pub dia_vencimento: u8 }
+pub struct Entrada { pub id: String, pub data: Data, pub valor: Centavos, pub descricao: String }
+pub struct GastoAVista { pub id: String, pub data: Data, pub valor: Centavos, pub descricao: String }
+pub struct CompraCartao { pub id: String, pub cartao_id: String, pub data: Data,
+                          pub valor_total: Centavos, pub parcelas: u32, pub descricao: String }
+pub struct PagamentoFatura { pub id: String, pub cartao_id: String, pub mes_fatura: Mes,
+                             pub data: Data, pub valor: Centavos }
+pub struct Estado { pub saldo_inicial: Centavos, pub cartoes: Vec<Cartao>,
+                    pub entradas: Vec<Entrada>, pub gastos_a_vista: Vec<GastoAVista>,
+                    pub compras_cartao: Vec<CompraCartao>,
+                    pub pagamentos_fatura: Vec<PagamentoFatura> }   // Default = vazio
+pub enum TipoLancamento { Entrada, AVista, Compra, Pagamento }
+
+// ---- resultados ----
+pub enum StatusFatura { Vazia, Paga, Fechada, Aberta }
+pub struct ItemFatura { pub compra_id: String, pub descricao: String, pub data: Data,
+                        pub parcela: u32, pub total_parcelas: u32, pub valor: Centavos }
+pub struct SituacaoCompra { pub total_parcelas: u32, pub parcela_atual: u32,
+                            pub faltam: u32, pub valor_restante: Centavos }
+pub struct PendenteResumo { pub mes_fatura: Mes, pub total: Centavos, pub restante: Centavos,
+                            pub status: StatusFatura, pub vencimento: Data }
+pub struct ResumoCartao { pub cartao_id: String, pub nome: String, pub limite: Centavos,
+                          pub limite_usado: Centavos, pub limite_disponivel: Centavos,
+                          pub pendente_total: Centavos, pub comprometido_futuro: Centavos,
+                          pub pendentes: Vec<PendenteResumo> }
+pub struct Resumo { pub na_conta: Centavos, pub faturas_pendentes_total: Centavos,
+                    pub livre: Centavos, pub comprometido_futuro: Centavos,
+                    pub cartoes: Vec<ResumoCartao> }
+
+// ---- funções livres ----
+pub fn formatar_brl(valor: Centavos) -> String;               // "R$ 1.234,56", "-R$ 1,00"
+pub fn ler_brl(texto: &str) -> Result<Centavos, Erro>;
+pub fn dividir_parcelas(total: Centavos, n: u32) -> Result<Vec<Centavos>, Erro>;
+pub fn data_fechamento(mes: Mes, cartao: &Cartao) -> Data;
+pub fn data_vencimento(mes: Mes, cartao: &Cartao) -> Data;
+pub fn mes_da_fatura(data_compra: Data, cartao: &Cartao) -> Mes;
+pub fn mes_fatura_aberta(cartao: &Cartao, hoje: Data) -> Mes;
+pub fn exportar_backup(estado: &Estado) -> String;
+pub fn importar_backup(texto: &str) -> Result<Estado, Erro>;
+
+// ---- métodos de Estado: consultas ----
+impl Estado {
+    pub fn novo(saldo_inicial: Centavos) -> Estado;
+    pub fn itens_da_fatura(&self, cartao_id: &str, mes: Mes) -> Result<Vec<ItemFatura>, Erro>;
+    pub fn total_da_fatura(&self, cartao_id: &str, mes: Mes) -> Result<Centavos, Erro>;
+    pub fn pago_da_fatura(&self, cartao_id: &str, mes: Mes) -> Result<Centavos, Erro>;
+    pub fn restante_da_fatura(&self, cartao_id: &str, mes: Mes) -> Result<Centavos, Erro>;
+    pub fn status_da_fatura(&self, cartao_id: &str, mes: Mes, hoje: Data) -> Result<StatusFatura, Erro>;
+    pub fn faturas_pendentes(&self, cartao_id: &str, hoje: Data) -> Result<Vec<Mes>, Erro>;
+    pub fn situacao_da_compra(&self, compra_id: &str) -> Result<SituacaoCompra, Erro>;
+    pub fn resumo(&self, hoje: Data) -> Resumo;
+
+    // ---- operações: devolvem um novo Estado ----
+    pub fn definir_saldo_inicial(&self, valor: Centavos) -> Estado;
+    pub fn adicionar_cartao(&self, cartao: Cartao) -> Result<Estado, Erro>;
+    pub fn editar_cartao(&self, cartao: Cartao) -> Result<Estado, Erro>;      // casa por id
+    pub fn remover_cartao(&self, id: &str) -> Result<Estado, Erro>;
+    pub fn adicionar_entrada(&self, e: Entrada) -> Result<Estado, Erro>;
+    pub fn editar_entrada(&self, e: Entrada) -> Result<Estado, Erro>;
+    pub fn adicionar_gasto_a_vista(&self, g: GastoAVista) -> Result<Estado, Erro>;
+    pub fn editar_gasto_a_vista(&self, g: GastoAVista) -> Result<Estado, Erro>;
+    pub fn adicionar_compra_cartao(&self, c: CompraCartao) -> Result<Estado, Erro>;
+    pub fn editar_compra_cartao(&self, c: CompraCartao) -> Result<Estado, Erro>;
+    pub fn pagar_fatura(&self, id: &str, cartao_id: &str, mes_fatura: Mes, data: Data,
+                        valor: Option<Centavos>) -> Result<Estado, Erro>;     // None = restante
+    pub fn editar_pagamento(&self, p: PagamentoFatura) -> Result<Estado, Erro>;
+    pub fn remover_lancamento(&self, tipo: TipoLancamento, id: &str) -> Result<Estado, Erro>;
 }
 ```
-
-### Dinheiro
-
-- `formatarBRL(centavos)` → `"R$ 1.234,56"`; negativo `"-R$ 1,00"`; zero `"R$ 0,00"`.
-  Espaço comum (não o não separável).
-- `lerBRL(texto)` → centavos. Aceita `"1.234,56"`, `"1234,56"`, `"12,5"` (= 1250),
-  `"12"` (= 1200), `"R$ 12,00"`. Rejeita vazio, negativo, letras e mais de 2 casas.
-
-### Datas e fechamento
-
-- `ultimoDiaDoMes(mes)` (considera ano bissexto).
-- `somarMeses(mes, n)` (n pode ser negativo; vira o ano corretamente).
-- `dataFechamento(mesFatura, cartao)`: `diaFechamento` limitado ao último dia do mês
-  (fechamento 31 em fevereiro = 28 ou 29).
-- `dataVencimento(mesFatura, cartao)`: vence no mesmo mês do fechamento se
-  `diaVencimento > diaFechamento`, senão no mês seguinte. Dia limitado ao último do mês.
-- `mesDaFatura(dataCompra, cartao)`: compra feita **até o dia do fechamento
-  (inclusive)** entra na fatura que fecha naquele mês; depois, na do mês seguinte.
-- `mesFaturaAberta(cartao, hoje)`: o mês da fatura em que uma compra feita hoje cairia.
-
-### Parcelas
-
-- `dividirParcelas(total, n)` → array de `n` inteiros que soma exatamente `total`.
-  Os centavos que sobram vão 1 a 1 para as primeiras parcelas.
-  Ex.: 10000 em 3 → `[3334, 3333, 3333]`.
-- A parcela `k` (1 a n) de uma compra cai na fatura `mesDaFatura(...)` somado de `k-1` meses.
-
-### Faturas
-
-- `itensDaFatura(estado, cartaoId, mesFatura)` →
-  `[{ compraId, descricao, data, parcela, totalParcelas, valor }]`, ordenado por data
-  da compra e depois por id.
-- `totalDaFatura`, `pagoDaFatura`, `restanteDaFatura` (total − pago), todos com
-  `(estado, cartaoId, mesFatura)`.
-- `statusDaFatura(estado, cartaoId, mesFatura, hoje)`:
-  - `"vazia"` se o total é 0;
-  - `"paga"` se o restante é 0;
-  - `"fechada"` se `hoje` é depois da data de fechamento;
-  - `"aberta"` nos demais casos.
-- `faturasPendentes(estado, cartaoId, hoje)` → lista de meses ordenada: todas com
-  `mesFatura <= mesFaturaAberta(cartao, hoje)` e restante > 0. Ou seja, as fechadas
-  não pagas mais a que está aberta. As faturas dos meses seguintes **não** entram.
-  Quando a fatura aberta fecha, a seguinte passa a ser a aberta e já traz as parcelas
-  que ficaram.
-
-### Compras no cartão
-
-- `situacaoDaCompra(estado, compraId)` → `{ totalParcelas, parcelaAtual, faltam, valorRestante }`.
-  Uma parcela está paga quando a fatura dela tem restante 0. `faltam` = parcelas
-  em faturas com restante > 0. `parcelaAtual` = `totalParcelas - faltam + 1`
-  (ou `totalParcelas` se `faltam` for 0). `valorRestante` = soma das parcelas não pagas.
-
-### Resumo (tela inicial)
-
-`resumo(estado, hoje)` →
-
-```js
-{
-  naConta,               // saldoInicial + entradas − gastosAVista − pagamentosFatura
-  faturasPendentesTotal, // soma dos restantes das faturas pendentes de todos os cartões
-  livre,                 // naConta − faturasPendentesTotal
-  comprometidoFuturo,    // restante das faturas depois da aberta, todos os cartões
-  cartoes: [{
-    cartaoId, nome, limite,
-    limiteUsado,         // soma dos restantes de TODAS as faturas do cartão
-    limiteDisponivel,    // limite − limiteUsado (pode ficar negativo)
-    pendenteTotal,
-    comprometidoFuturo,
-    pendentes: [{ mesFatura, total, restante, status, vencimento }]
-  }]
-}
-```
-
-### Operações (retornam novo estado)
-
-- `estadoVazio(saldoInicial = 0)`, `definirSaldoInicial(estado, valor)`.
-- `adicionarCartao`, `editarCartao`, `removerCartao`. Validações: nome não vazio,
-  limite inteiro ≥ 0, dias entre 1 e 31. Remover cartão com compras ou pagamentos é erro.
-- `adicionarEntrada(estado, { id, data, valor, descricao })`
-- `adicionarGastoAVista(estado, { id, data, valor, descricao })`
-- `adicionarCompraCartao(estado, { id, cartaoId, data, valorTotal, parcelas, descricao })`:
-  cartão precisa existir, `parcelas` inteiro de 1 a 60, valor inteiro > 0.
-  Compra acima do limite é aceita (a UI avisa).
-- `pagarFatura(estado, { id, cartaoId, mesFatura, data, valor })`: `valor` omitido =
-  restante da fatura. Valor maior que o restante é erro. Fatura vazia é erro.
-  Pagar tira da conta e reduz o restante, sem contar duas vezes.
-- `editarLancamento(estado, tipo, id, campos)` e `removerLancamento(estado, tipo, id)`,
-  com `tipo` em `"entrada" | "aVista" | "compra" | "pagamento"`. Id inexistente é erro.
-- Em todas: data inválida (ex.: `2026-02-30`) é erro; valor não inteiro ou ≤ 0 é erro.
-
-### Backup
-
-- `exportarBackup(estado)` → string JSON `{ "versao": 1, "estado": {...} }`.
-- `importarBackup(texto)` → estado. Valida estrutura e tipos; JSON inválido, versão
-  desconhecida ou campo faltando = erro claro. Ida e volta devolve estado igual.
 
 ### Casos que os testes devem cobrir
 
-- O exemplo da ideia central (1.500 − 200 − 100 = 1.200).
-- Compra no dia do fechamento (fica na fatura do mês) e no dia seguinte (mês seguinte).
-- Fechamento dia 31 em fevereiro, comum e bissexto.
-- Parcelas atravessando a virada do ano (compra em novembro em 4x).
-- `dividirParcelas` com resto (10000 em 3) e sem resto.
-- Virada do mês: compra de 600,00 em 3x no dia 5 com fechamento dia 10. Com `hoje`
-  dia 8, só a fatura 1 está pendente; com `hoje` dia 12, a fatura 1 (fechada, não paga)
-  e a fatura 2 (já aberta, com a parcela 2) estão pendentes, e a 3 é comprometido futuro.
-- Pagamento total e parcial; pagamento maior que o restante; pagar duas vezes.
-- Vencimento no mês seguinte quando `diaVencimento <= diaFechamento`.
-- `situacaoDaCompra` antes, durante e depois de pagar parcelas ("parcela 3/10, faltam 8").
-- Editar o valor ou as parcelas de uma compra recalcula faturas e resumo.
-- Remover cartão com compras (erro) e sem (ok).
-- Imutabilidade: o estado de entrada não muda depois de qualquer operação.
-- Backup: ida e volta, JSON quebrado, versão errada.
-- `formatarBRL` e `lerBRL` com os exemplos acima, incluindo entradas inválidas.
+Portar **todos** os 54 testes de `referencia-js/tests/` com os mesmos cenários e valores,
+adaptando só a API. Além deles:
+
+- `Data::novo` com 30 de fevereiro, mês 13, dia 0; `FromStr` com `"2026-1-1"`.
+- `Mes::somar` com valores negativos e atravessando o ano; `Mes::ultimo_dia` em 1900, 2000
+  e 2024.
+- `importar_backup` com id repetido, compra apontando para cartão inexistente, pagamento
+  apontando para cartão inexistente e fatura com pago acima do total.
+- Round-trip: `importar_backup(exportar_backup(e)) == e`, e o JSON exportado contém
+  `"versao":1` e chaves em `camelCase`.
+- Editar e remover compra que deixaria fatura paga acima do total, e trocar o cartão
+  da compra.
+- Compra no dia seguinte ao fechamento vai para o mês seguinte (explícito).
 
 ---
 
-## Fase 2: interface e APK (fora do `/tdd`)
+## Fase 2: `nancias-app` (fora do `/tdd`)
 
-- Arquivos estáticos em `www/` sem bundler, usando `www/core/` direto. Capacitor com
-  `webDir: "www"`. Android, API mínima 24, alvo na API mais recente estável.
-- **Visual**: fundo `#000`, texto e números `#fff`, mais nada de cor. Texto secundário e
-  separadores em branco com opacidade menor. Tema escuro fixo, barra de status preta,
-  `theme-color` preto, números grandes com `font-variant-numeric: tabular-nums`,
-  fonte do sistema, minimalista.
-- **Início**: três números grandes (na conta, faturas em aberto, livre), depois um card
-  por cartão (fatura pendente, limite usado e disponível, comprometido futuro) e os
-  últimos movimentos.
-- **Cartão**: faturas mês a mês com vencimento e status, compras com "parcela 3/10 ·
-  faltam 7", botão de pagar fatura.
-- **Lançar** (botão fixo "+"): entrada, gasto à vista ou compra no cartão. Campo de
-  valor com teclado numérico formatando enquanto digita; hoje como data padrão.
-- **Ajustes**: cartões (criar, editar, remover), saldo inicial, exportar e importar backup.
-- **Persistência**: salvar o estado (JSON) no armazenamento do app a cada alteração e
-  carregar ao abrir. Nada sai do aparelho.
-- Aviso na tela quando uma compra passar do limite do cartão.
+- Crate com egui/eframe, usando `nancias-core`. Roda no desktop (`cargo run -p nancias-app`)
+  para iterar rápido e depois vira APK.
+- **Visual de terminal**: fundo `#000`, texto `#fff`, fonte monoespaçada, sem outra cor,
+  bordas e separadores em caracteres (`─ │ ┌ ┐`), cursor `█`, números grandes alinhados.
+- **Interação**: menu numerado e linhas tocáveis em forma de comando
+  (`> lancar entrada`, `> pagar fatura`). Teclado numérico desenhado pelo próprio app para
+  valores e datas, sem depender do teclado do sistema. O teclado do sistema só para
+  descrições.
+- **Início** como saída de comando: `na conta`, `faturas`, `livre` e uma linha por cartão.
+- **Persistência**: JSON do estado no diretório interno do app, a cada alteração, com
+  escrita atômica (arquivo temporário e renomear).
+- **Backup**: exportar e importar o JSON do `exportar_backup`.
+
+## Fase 3: APK
+
+- Build para `aarch64-linux-android` com NDK, instalação por `adb`.
