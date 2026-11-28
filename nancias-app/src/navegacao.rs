@@ -202,7 +202,15 @@ impl Sessao {
                         return false;
                     }
                 };
-                match alvos.get(numero.saturating_sub(1)) {
+                // A lista e numerada a partir de 1: `0` nunca aponta para um item.
+                let indice = match numero.checked_sub(1) {
+                    Some(indice) => indice,
+                    None => {
+                        self.mensagem = Some(format!("item inexistente: {numero}"));
+                        return false;
+                    }
+                };
+                match alvos.get(indice) {
                     Some(alvo) => {
                         self.modo = Modo::Confirmar { alvo: alvo.clone() };
                         self.mensagem = None;
@@ -272,7 +280,8 @@ impl Sessao {
     }
 
     /// `Digito(2)` vira modo importacao (buffer vazio); fora dela `Digito(1)`
-    /// volta a exportar. `Confirmar` na importacao troca o estado e devolve
+    /// volta a exportar. Na importacao o teclado edita o proprio buffer, como
+    /// no campo de texto do formulario. `Confirmar` troca o estado e devolve
     /// `true` para persistir; erro vira `mensagem` sem tocar no estado.
     fn backup(&mut self, acao: Acao) -> bool {
         let Modo::Backup { texto, importar } = &mut self.modo else {
@@ -322,11 +331,13 @@ impl Sessao {
         linhas
     }
 
-    /// `true` quando o campo ativo do formulario e de texto livre (descricao
-    /// ou nome), o unico ponto em que o teclado do sistema deve aparecer.
+    /// `true` quando a tela precisa do teclado do sistema: o campo ativo do
+    /// formulario e de texto livre (descricao ou nome) ou a importacao de
+    /// backup aguarda o JSON colado.
     pub fn pede_teclado_sistema(&self) -> bool {
         match &self.modo {
             Modo::Formulario(formulario) => formulario.atual_pede_teclado_sistema(),
+            Modo::Backup { importar, .. } => *importar,
             _ => false,
         }
     }

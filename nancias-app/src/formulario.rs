@@ -147,10 +147,10 @@ impl FormularioAberto {
             }
             Campo::Cartao => {
                 let bruto = self.campo(Campo::Cartao).trim();
-                if bruto.is_empty() {
-                    Err(Erro::CartaoInexistente(bruto.to_string()))
-                } else {
-                    Ok(format!("#{bruto}"))
+                // A lista e numerada a partir de 1: `0` e sempre invalido.
+                match bruto.parse::<usize>() {
+                    Ok(numero) if numero >= 1 => Ok(format!("#{numero}")),
+                    _ => Err(Erro::CartaoInexistente(bruto.to_string())),
                 }
             }
             Campo::Descricao | Campo::Nome => Ok(self.campo(self.atual()).to_string()),
@@ -310,9 +310,13 @@ impl FormularioAberto {
         let numero: usize = bruto
             .parse()
             .map_err(|_| Erro::CartaoInexistente(bruto.to_string()))?;
+        // A lista e numerada a partir de 1: `0` nunca aponta para um cartao.
+        let indice = numero
+            .checked_sub(1)
+            .ok_or_else(|| Erro::CartaoInexistente(bruto.to_string()))?;
         estado
             .cartoes
-            .get(numero.saturating_sub(1))
+            .get(indice)
             .map(|c| c.id.clone())
             .ok_or_else(|| Erro::CartaoInexistente(bruto.to_string()))
     }

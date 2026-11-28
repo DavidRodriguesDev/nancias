@@ -188,6 +188,19 @@ fn numero_fora_da_faixa_mostra_mensagem_e_fica_na_lista() {
 }
 
 #[test]
+fn numero_zero_nao_seleciona_o_primeiro_item() {
+    let mut sessao = sessao_na_lista(estado_cheio());
+    let antes = sessao.estado.clone();
+    digita(&mut sessao, 0);
+    sessao.executa(Acao::Confirmar);
+
+    assert!(matches!(sessao.modo, Modo::Lista { .. }));
+    assert_eq!(sessao.estado, antes);
+    let mensagem = sessao.mensagem.as_deref().unwrap_or_default();
+    assert!(mensagem.contains("item inexistente: 0"), "{mensagem:?}");
+}
+
+#[test]
 fn confirmar_sem_numero_pede_o_numero() {
     let mut sessao = sessao_na_lista(estado_cheio());
     sessao.executa(Acao::Confirmar);

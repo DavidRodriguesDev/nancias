@@ -105,6 +105,34 @@ fn json_quebrado_mostra_o_erro_e_nao_troca_o_estado() {
 }
 
 #[test]
+fn importacao_pede_o_teclado_do_sistema_e_a_exportacao_nao() {
+    let mut sessao = sessao_no_backup(estado_cheio());
+    assert!(!sessao.pede_teclado_sistema(), "exportacao so copia texto");
+    sessao.executa(Acao::Digito(2));
+    assert!(sessao.pede_teclado_sistema(), "importacao cola o JSON");
+    assert!(!sessao.aceita_teclado(), "teclado do app sai da frente");
+    sessao.executa(Acao::Digito(1));
+    assert!(!sessao.pede_teclado_sistema());
+    assert!(sessao.aceita_teclado());
+}
+
+#[test]
+fn confirmar_na_exportacao_nao_digita_nem_importa() {
+    let mut sessao = sessao_no_backup(estado_cheio());
+    let antes = sessao.estado.clone();
+    let mudou = sessao.executa(Acao::Confirmar);
+    assert!(!mudou);
+    assert_eq!(sessao.estado, antes);
+    assert!(matches!(
+        sessao.modo,
+        Modo::Backup {
+            importar: false,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn voltar_no_backup_retorna_ao_inicio() {
     let mut sessao = sessao_no_backup(estado_cheio());
     sessao.executa(Acao::Voltar);

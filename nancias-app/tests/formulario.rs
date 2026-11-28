@@ -113,6 +113,51 @@ fn compra_usa_o_numero_do_cartao_da_lista() {
 }
 
 #[test]
+fn cartao_zero_e_recusado_sem_apontar_para_o_primeiro() {
+    let mut sessao = sessao_no(estado_com_cartao(), Comando::ComprarCartao);
+    let antes = sessao.estado.clone();
+    sessao.executa(Acao::Digito(0)); // nao existe cartao 0
+    if let Modo::Formulario(aberto) = &sessao.modo {
+        assert_eq!(aberto.previa(), "! cartao nao encontrado: 0");
+    } else {
+        panic!("esperava formulario, veio {:?}", sessao.modo);
+    }
+    sessao.executa(Acao::Confirmar);
+    for c in "20261110".chars() {
+        sessao.executa(Acao::Digito(c.to_digit(10).unwrap() as u8));
+    }
+    sessao.executa(Acao::Confirmar);
+    for c in "100,00".chars() {
+        sessao.executa(if c == ',' {
+            Acao::Ponto
+        } else {
+            Acao::Digito(c.to_digit(10).unwrap() as u8)
+        });
+    }
+    sessao.executa(Acao::Confirmar);
+    sessao.executa(Acao::Digito(1));
+    sessao.executa(Acao::Confirmar);
+    let mudou = sessao.executa(Acao::Confirmar);
+
+    assert!(!mudou);
+    assert!(matches!(sessao.modo, Modo::Formulario(_)));
+    assert_eq!(sessao.estado, antes);
+    let mensagem = sessao.mensagem.as_deref().unwrap_or_default();
+    assert!(mensagem.contains("cartao nao encontrado"), "{mensagem:?}");
+}
+
+#[test]
+fn previa_do_cartao_recusa_zero_e_aceita_um() {
+    let mut aberto = FormularioAberto::novo(Formulario::Compra);
+    assert!(aberto.previa().starts_with("! "), "{}", aberto.previa());
+    aberto.tecla(Acao::Digito(0));
+    assert_eq!(aberto.previa(), "! cartao nao encontrado: 0");
+    aberto.tecla(Acao::Apagar);
+    aberto.tecla(Acao::Digito(1));
+    assert_eq!(aberto.previa(), "= #1");
+}
+
+#[test]
 fn pagamento_com_valor_vazio_paga_o_restante() {
     let estado = estado_com_cartao()
         .adicionar_compra_cartao(CompraCartao {

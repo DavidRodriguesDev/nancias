@@ -102,16 +102,30 @@ impl Aplicativo {
             }
         }
 
-        // Unico ponto que usa o teclado do sistema: descricao e nome. O buffer
-        // do formulario e editado no lugar, entao texto e tela nunca divergem.
-        if self.sessao.pede_teclado_sistema()
-            && let Modo::Formulario(formulario) = &mut self.sessao.modo
-        {
+        // Unico ponto que usa o teclado do sistema: campo de texto do
+        // formulario e o JSON colado na importacao de backup. O buffer e
+        // editado no lugar, entao texto e tela nunca divergem.
+        if self.sessao.pede_teclado_sistema() {
             ui.add_space(8.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut formulario.valores[formulario.campo])
-                    .desired_width(f32::INFINITY),
-            );
+            match &mut self.sessao.modo {
+                Modo::Formulario(formulario) => {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut formulario.valores[formulario.campo])
+                            .desired_width(f32::INFINITY),
+                    );
+                }
+                Modo::Backup {
+                    texto,
+                    importar: true,
+                } => {
+                    ui.add(
+                        egui::TextEdit::multiline(texto)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(4),
+                    );
+                }
+                _ => {}
+            }
         }
 
         if let Some(tocado) = teclado(ui, self.sessao.aceita_teclado()) {
