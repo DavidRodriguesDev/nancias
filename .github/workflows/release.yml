@@ -18,9 +18,10 @@ jobs:
   apk:
     name: Compilar, assinar e publicar
     runs-on: ubuntu-latest
-    # Duas tags empurradas em sequencia nao devem publicar em paralelo.
+    # Duas tags diferentes compartilham o mesmo grupo e nao publicam em paralelo;
+    # a tag fica no nome do job (`github.ref`) sem entrar na chave.
     concurrency:
-      group: release-${{ github.ref }}
+      group: release-apk
       cancel-in-progress: false
     steps:
       - name: Checkout
@@ -54,6 +55,15 @@ jobs:
             echo "nao consegui reescrever a version em nancias-app/Cargo.toml"
             exit 1
           }
+          # O Cargo.lock guarda a version do pacote; sem acertar aqui o
+          # `cargo test --locked` reprova a partir da segunda tag. O bloco do
+          # nancias-app no lock comeca em `name = "nancias-app"` e a `version`
+          # vem na linha seguinte.
+          sed -i "/^name = \"nancias-app\"$/{n;s/^version = \"[^\"]*\"$/version = \"$version\"/}" Cargo.lock
+          grep -A1 -x 'name = "nancias-app"' Cargo.lock | grep -qx "version = \"$version\"" || {
+            echo "nao consegui reescrever a version de nancias-app em Cargo.lock"
+            exit 1
+          }
           # A version da tag vale so para o APK; o binario desktop nao e
           # publicado, mas fica o aviso para quem for empacotar depois.
           grep -qx "version = \"$version\"" nancias-core/Cargo.toml \
@@ -84,8 +94,15 @@ jobs:
       - name: Testar antes de publicar
         run: cargo test --workspace --locked
 
+      # Os testes nao compilam o `android_main` nem o `cfg(target_os = android)`;
+      # sem este check um erro so apareceria no build final.
+      - name: Conferir o alvo Android
+        run: cargo check --lib --target aarch64-linux-android -p nancias-app
+
+      # Fixado: o layout do manifest, o caminho do APK e o versionCode dependem
+      # dos internos da 1.5.0 (ver .auto/progresso.md).
       - name: Instalar cargo-apk2
-        run: cargo install cargo-apk2 --locked
+        run: cargo install cargo-apk2 --version 1.5.0 --locked
 
       - name: Decodificar o keystore
         env:
