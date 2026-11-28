@@ -2,6 +2,7 @@
 //! poder ser testada sem janela. O binario so desenha as linhas produzidas.
 
 pub mod app;
+pub mod relogio;
 pub mod telas;
 
 /// Entrada exigida pelo android-activity no `.so` empacotado pelo cargo-apk2.
