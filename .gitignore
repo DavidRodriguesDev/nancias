@@ -10,3 +10,4 @@ node_modules/
 # Estado local do app no desktop (a raiz do projeto e o diretorio de dados).
 /nancias.json
 /nancias.json.tmp
+/nancias.json.invalid

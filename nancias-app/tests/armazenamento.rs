@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nancias_app::armazenamento::{ARQUIVO, carregar, salvar};
+use nancias_app::armazenamento::{ARQUIVO, INVALIDO, carregar, salvar};
 use nancias_core::{Cartao, Centavos, CompraCartao, Data, Estado, Mes, exportar_backup};
 
 /// Diretorio unico no temp para cada teste, sem tocar nos outros.
@@ -109,6 +109,27 @@ fn salvar_duas_vezes_mantem_so_o_estado_novo() {
     salvar(&dir, &novo).unwrap();
 
     assert_eq!(carregar(&dir).unwrap(), novo);
+}
+
+#[test]
+fn salvar_preserva_arquivo_corrompido_antes_de_sobrescrever() {
+    let dir = dir_de_teste("preserva");
+    let quebrado = "{ isso nao e json";
+    fs::write(dir.join(ARQUIVO), quebrado).unwrap();
+
+    salvar(&dir, &estado_cheio()).unwrap();
+
+    assert_eq!(fs::read_to_string(dir.join(INVALIDO)).unwrap(), quebrado);
+    assert_eq!(carregar(&dir).unwrap(), estado_cheio());
+}
+
+#[test]
+fn salvar_nao_cria_o_invalido_quando_o_anterior_era_valido() {
+    let dir = dir_de_teste("sem-invalido");
+    salvar(&dir, &estado_cheio()).unwrap();
+    salvar(&dir, &Estado::novo(Centavos(1))).unwrap();
+
+    assert!(!dir.join(INVALIDO).exists());
 }
 
 #[test]

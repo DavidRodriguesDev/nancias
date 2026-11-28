@@ -85,6 +85,9 @@ pub enum Acao {
     Confirmar,
     Voltar,
     Comando(Comando),
+    /// Copia o JSON do backup pela area de transferencia do sistema. So a
+    /// janela sabe copiar; a sessao ignora e o estado nao muda.
+    Copiar,
 }
 
 /// Tela em que a sessao esta.
@@ -159,6 +162,10 @@ impl Sessao {
             self.mensagem = None;
             return false;
         }
+        // Copiar so acontece na janela; aqui nao ha estado a mudar.
+        if acao == Acao::Copiar {
+            return false;
+        }
         let tela = Tela::de(&self.modo);
         match tela {
             Tela::Inicio => match acao {
@@ -172,10 +179,9 @@ impl Sessao {
                 },
                 _ => false,
             },
-            Tela::Lista => match acao {
-                Acao::Comando(comando) => self.abre(comando),
-                _ => self.lista(acao),
-            },
+            // Fora do Inicio o titulo `> comando` e so decoracao: um toque
+            // nele nao pode reabrir o comando vazio e descartar o digitado.
+            Tela::Lista => self.lista(acao),
             Tela::Confirmar => self.confirma_remocao(acao),
             Tela::Formulario => self.teclado(acao),
             Tela::Backup => self.backup(acao),
@@ -226,7 +232,8 @@ impl Sessao {
     }
 
     /// `Confirmar` remove o alvo e volta ao inicio; qualquer outra tecla
-    /// cancela e volta a lista.
+    /// cancela e tambem volta ao inicio. `Voltar` nem chega aqui: `executa` o
+    /// intercepta para todas as telas.
     fn confirma_remocao(&mut self, acao: Acao) -> bool {
         let Modo::Confirmar { alvo } = &self.modo else {
             return false;

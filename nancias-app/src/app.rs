@@ -79,8 +79,24 @@ impl Aplicativo {
     /// Aplica a acao e, quando ela muda o estado, grava atomicamente.
     fn aplica(&mut self, acao: Acao) {
         let mudou = self.sessao.executa(acao);
+        // A tela inicial mostra "hoje": recalculado ao voltar para ela, nunca
+        // no meio de um formulario.
+        if self.sessao.modo == Modo::Inicio {
+            self.sessao.hoje = relogio::hoje_utc();
+        }
         if mudou && let Err(erro) = armazenamento::salvar(&self.dir, &self.sessao.estado) {
             self.sessao.mensagem = Some(erro);
+        }
+    }
+
+    /// JSON da exportacao de backup, se a sessao estiver nela.
+    fn backup_exportado(&self) -> Option<&str> {
+        match &self.sessao.modo {
+            Modo::Backup {
+                texto,
+                importar: false,
+            } => Some(texto),
+            _ => None,
         }
     }
 
@@ -88,17 +104,28 @@ impl Aplicativo {
     /// numerico. Devolve a acao tocada, se houver.
     fn desenha(&mut self, ui: &mut egui::Ui) -> Option<Acao> {
         let mut acao = None;
+        let exportado = self.backup_exportado().map(str::to_owned);
 
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         for linha in self.sessao.linhas() {
-            let resposta = ui.add(
+            let mut rotulo =
                 egui::Label::new(egui::RichText::new(linha.clone()).monospace().color(BRANCO))
-                    .sense(egui::Sense::click()),
-            );
-            if resposta.clicked()
-                && let Some(alvo) = acao_da_linha(&linha)
-            {
-                acao = Some(alvo);
+                    .sense(egui::Sense::click());
+            // O JSON do backup e uma unica linha enorme: quebrada, cabe na
+            // tela. Toques nas outras linhas seguem o alinhamento das colunas.
+            let json = exportado.as_deref() == Some(linha.as_str());
+            if json {
+                rotulo = rotulo.wrap();
+            }
+            if ui.add(rotulo).clicked() {
+                acao = acao_da_linha(&linha).or(if json { Some(Acao::Copiar) } else { None });
+            }
+        }
+
+        if exportado.is_some() {
+            ui.add_space(8.0);
+            if botao(ui, "copiar").clicked() {
+                acao = Some(Acao::Copiar);
             }
         }
 
@@ -154,7 +181,16 @@ impl eframe::App for Aplicativo {
                 });
             });
         if let Some(acao) = acao {
-            self.aplica(acao);
+            // Copiar precisa do contexto da janela, entao nao passa pela
+            // sessao: o JSON ja esta pronto em `Modo::Backup`.
+            if acao == Acao::Copiar {
+                if let Some(texto) = self.backup_exportado() {
+                    ui.ctx().copy_text(texto.to_owned());
+                    self.sessao.mensagem = Some("JSON copiado".to_string());
+                }
+            } else {
+                self.aplica(acao);
+            }
             ui.ctx().request_repaint();
         }
     }

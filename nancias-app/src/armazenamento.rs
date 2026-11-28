@@ -39,8 +39,26 @@ pub fn salvar(dir: &Path, estado: &Estado) -> Result<(), String> {
         .map_err(|erro| format!("nao foi possivel salvar em {}: {erro}", dir.display()))
 }
 
+/// Sufixo do arquivo preservado quando o estado em disco nao era um backup
+/// valido: alterar o app nunca destroi o que ja estava la.
+pub const INVALIDO: &str = "nancias.json.invalid";
+
 /// Grava `texto` em `caminho` via arquivo temporario no mesmo diretorio.
+///
+/// Se o arquivo atual nao for um backup valido, ele e movido para
+/// `nancias.json.invalid` antes da troca, para o conteudo corrompido (mas
+/// talvez recuperavel a mao) nao se perder.
 pub(crate) fn salvar_texto(caminho: &Path, texto: &str) -> std::io::Result<()> {
+    let anterior = fs::read_to_string(caminho).ok();
+    if anterior
+        .as_deref()
+        .is_some_and(|antigo| importar_backup(antigo).is_err())
+    {
+        let mut invalido = caminho.as_os_str().to_owned();
+        invalido.push(".invalid");
+        fs::rename(caminho, PathBuf::from(invalido))?;
+    }
+
     let mut temporario = caminho.as_os_str().to_owned();
     temporario.push(".tmp");
     let temporario = PathBuf::from(temporario);
@@ -50,5 +68,12 @@ pub(crate) fn salvar_texto(caminho: &Path, texto: &str) -> std::io::Result<()> {
         arquivo.write_all(texto.as_bytes())?;
         arquivo.sync_all()?;
     }
-    fs::rename(&temporario, caminho)
+    fs::rename(&temporario, caminho)?;
+
+    // O rename so e duravel depois que o diretorio tambem vai para o disco.
+    #[cfg(unix)]
+    if let Some(dir) = caminho.parent() {
+        fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
 }
