@@ -149,6 +149,31 @@ fn voltar_na_confirmacao_cancela_sem_remover() {
 }
 
 #[test]
+fn tecla_que_nao_e_confirmar_cancela_e_volta_a_lista() {
+    // Em Confirmar, OK remove; CANCELAR (Voltar) sai; qualquer outra tecla
+    // (digito, ponto, apagar) devolve a lista sem remover nem mudar de tela.
+    for acao in [Acao::Digito(3), Acao::Ponto, Acao::Apagar] {
+        let mut sessao = sessao_na_lista(estado_cheio());
+        let antes = sessao.estado.clone();
+        digita(&mut sessao, 1); // e1
+        sessao.executa(Acao::Confirmar);
+        assert!(matches!(sessao.modo, Modo::Confirmar { .. }));
+
+        let mudou = sessao.executa(acao);
+        assert!(!mudou, "{acao:?} nao muda o estado");
+        assert_eq!(sessao.estado, antes, "{acao:?} removeu o lancamento");
+        assert_eq!(
+            sessao.modo,
+            Modo::Lista {
+                selecao: String::new()
+            },
+            "{acao:?} deveria cancelar e voltar a lista"
+        );
+        assert!(sessao.mensagem.is_none());
+    }
+}
+
+#[test]
 fn remover_cartao_em_uso_mostra_o_erro_e_nao_remove() {
     let mut sessao = sessao_na_lista(estado_cheio());
     let antes = sessao.estado.clone();

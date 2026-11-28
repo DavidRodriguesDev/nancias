@@ -223,6 +223,32 @@ fn cartao_novo_entra_com_os_dias_e_limite() {
 }
 
 #[test]
+fn cartao_sem_nome_e_recusado_sem_mudar_o_estado() {
+    let mut sessao = sessao_no(estado_vazio(), Comando::Cartoes);
+    let antes = sessao.estado.clone();
+    // Nome em branco: campo de texto so recebe texto do sistema.
+    sessao.executa(Acao::Confirmar); // nome vazio
+    for c in "1000,00".chars() {
+        sessao.executa(if c == ',' {
+            Acao::Ponto
+        } else {
+            Acao::Digito(c.to_digit(10).unwrap() as u8)
+        });
+    }
+    sessao.executa(Acao::Confirmar);
+    sessao.executa(Acao::Digito(1));
+    sessao.executa(Acao::Confirmar);
+    sessao.executa(Acao::Digito(5));
+    let mudou = sessao.executa(Acao::Confirmar); // ultimo campo
+
+    assert!(!mudou);
+    assert!(matches!(sessao.modo, Modo::Formulario(_)));
+    assert_eq!(sessao.estado, antes);
+    let mensagem = sessao.mensagem.as_deref().unwrap_or_default();
+    assert!(mensagem.contains("nome do cartao"), "{mensagem:?}");
+}
+
+#[test]
 fn data_impossivel_mantem_o_formulario_e_nao_muda_o_estado() {
     let mut sessao = sessao_no(estado_vazio(), Comando::LancarEntrada);
     let antes = sessao.estado.clone();

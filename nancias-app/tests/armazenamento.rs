@@ -133,6 +133,43 @@ fn salvar_nao_cria_o_invalido_quando_o_anterior_era_valido() {
 }
 
 #[test]
+fn arquivo_ilegivel_e_preservado_antes_de_sobrescrever() {
+    // Presente mas impossivel de ler como texto (aqui, um diretorio) nao e
+    // "app novo": o caminho ocupado nao pode ser apagado por engano.
+    let dir = dir_de_teste("ilegivel");
+    fs::create_dir(dir.join(ARQUIVO)).unwrap();
+    fs::write(dir.join(ARQUIVO).join("resto"), "conteudo").unwrap();
+
+    salvar(&dir, &estado_cheio()).unwrap();
+
+    let invalido = dir.join(INVALIDO);
+    assert!(invalido.is_dir(), "o ilegivel deveria virar .invalid");
+    assert_eq!(
+        fs::read_to_string(invalido.join("resto")).unwrap(),
+        "conteudo"
+    );
+    assert_eq!(carregar(&dir).unwrap(), estado_cheio());
+}
+
+#[test]
+fn segundo_invalido_nao_apaga_o_primeiro() {
+    let dir = dir_de_teste("invalido-dois");
+    let primeiro = "{ primeiro quebrado";
+    let segundo = "{ segundo quebrado";
+
+    fs::write(dir.join(ARQUIVO), primeiro).unwrap();
+    salvar(&dir, &estado_cheio()).unwrap();
+    fs::write(dir.join(ARQUIVO), segundo).unwrap();
+    salvar(&dir, &Estado::novo(Centavos(1))).unwrap();
+
+    assert_eq!(fs::read_to_string(dir.join(INVALIDO)).unwrap(), primeiro);
+    assert_eq!(
+        fs::read_to_string(dir.join(format!("{INVALIDO}.1"))).unwrap(),
+        segundo
+    );
+}
+
+#[test]
 fn salvar_cria_o_diretorio_quando_falta() {
     let dir = dir_de_teste("cria");
     let fundo = dir.join("a").join("b");

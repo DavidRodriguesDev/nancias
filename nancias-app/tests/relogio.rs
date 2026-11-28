@@ -26,6 +26,15 @@ fn ano_2000_e_bissexto_do_seculo() {
 }
 
 #[test]
+fn ano_2100_nao_e_bissexto_e_fevereiro_tem_28_dias() {
+    // Seculo nao dividivel por 400: 2100-02-28 comeca em 4107456000 e o dia
+    // seguinte ja e 1 de marco (4107542400), sem 29 de fevereiro no meio.
+    assert_eq!(data_do_timestamp(4_107_456_000), data(2100, 2, 28));
+    assert_eq!(data_do_timestamp(4_107_542_400), data(2100, 3, 1));
+    assert_eq!(data_do_timestamp(4_107_456_000 - 86_400), data(2100, 2, 27));
+}
+
+#[test]
 fn vinte_e_nove_de_fevereiro_de_2024() {
     assert_eq!(data_do_timestamp(1_709_164_800), data(2024, 2, 29));
 }

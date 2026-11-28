@@ -44,10 +44,12 @@ pub fn backup(texto: &str, importar: bool) -> Vec<String> {
     saida.push(String::new());
     saida.push(texto.to_string());
     saida.push(String::new());
+    // Sem numero inicial: o teclado desta tela e o indicador de modo, nao uma
+    // linha tocavel do menu do Inicio.
     if importar {
-        saida.push("1 volta a exportar, OK importa, CANCELAR sai".to_string());
+        saida.push("tecle 1 para voltar a exportar, OK importa, CANCELAR sai".to_string());
     } else {
-        saida.push("2 importa um backup, CANCELAR sai".to_string());
+        saida.push("tecle 2 para importar um backup, CANCELAR sai".to_string());
     }
     saida.push(PROMPT.to_string());
     saida

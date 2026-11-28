@@ -166,6 +166,14 @@ impl Sessao {
         if acao == Acao::Copiar {
             return false;
         }
+        // O enum e publico e o teclado so produz 0..=9; um digito fora disso
+        // nao pode virar caractere-lixo nem estourar `b'0' + d`.
+        if let Acao::Digito(d) = acao
+            && d > 9
+        {
+            self.mensagem = Some(format!("opcao invalida: {d}"));
+            return false;
+        }
         let tela = Tela::de(&self.modo);
         match tela {
             Tela::Inicio => match acao {
@@ -232,8 +240,8 @@ impl Sessao {
     }
 
     /// `Confirmar` remove o alvo e volta ao inicio; qualquer outra tecla
-    /// cancela e tambem volta ao inicio. `Voltar` nem chega aqui: `executa` o
-    /// intercepta para todas as telas.
+    /// cancela e volta a lista de selecao. `Voltar` nem chega aqui: `executa`
+    /// o intercepta para todas as telas.
     fn confirma_remocao(&mut self, acao: Acao) -> bool {
         let Modo::Confirmar { alvo } = &self.modo else {
             return false;

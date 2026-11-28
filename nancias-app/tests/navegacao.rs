@@ -104,6 +104,55 @@ fn trocar_de_comando_limpa_a_mensagem_anterior() {
 }
 
 #[test]
+fn copiar_e_ignorado_pela_sessao_em_qualquer_tela() {
+    // Copiar so ocorre na janela (area de transferencia); a sessao nao tem
+    // estado a mudar e nem sequer troca de tela.
+    let mut no_inicio = sessao();
+    let antes = no_inicio.estado.clone();
+    assert!(!no_inicio.executa(Acao::Copiar), "copiar nao muda o estado");
+    assert_eq!(no_inicio.modo, Modo::Inicio);
+    assert_eq!(no_inicio.estado, antes);
+    assert!(no_inicio.mensagem.is_none());
+
+    let mut no_backup = sessao();
+    no_backup.executa(Acao::Comando(Comando::Backup));
+    let antes = no_backup.estado.clone();
+    let json = if let Modo::Backup { texto, .. } = &no_backup.modo {
+        texto.clone()
+    } else {
+        panic!("esperava backup");
+    };
+    assert!(!no_backup.executa(Acao::Copiar), "copiar nao muda o estado");
+    assert!(matches!(no_backup.modo, Modo::Backup { .. }));
+    assert_eq!(no_backup.estado, antes);
+    assert!(matches!(
+        no_backup.modo,
+        Modo::Backup { ref texto, .. } if *texto == json
+    ));
+}
+
+#[test]
+fn digito_acima_de_nove_na_api_publica_e_recusado() {
+    // O teclado desenhado so produz 0..=9, mas `Acao` e publico: um digito
+    // fora da faixa nao pode virar caractere-lixo no buffer da lista.
+    let mut sessao = sessao();
+    sessao.executa(Acao::Comando(Comando::Lancamentos));
+    let antes = sessao.estado.clone();
+
+    assert!(
+        !sessao.executa(Acao::Digito(10)),
+        "digito invalido nao muda o estado"
+    );
+    assert_eq!(sessao.estado, antes);
+    assert!(matches!(
+        sessao.modo,
+        Modo::Lista { ref selecao } if selecao.is_empty()
+    ));
+    let mensagem = sessao.mensagem.as_deref().unwrap_or_default();
+    assert!(mensagem.contains("10"), "{mensagem:?}");
+}
+
+#[test]
 fn teclas_numericas_nao_alteram_o_estado_do_app() {
     let mut sessao = sessao();
     let antes = sessao.estado.clone();

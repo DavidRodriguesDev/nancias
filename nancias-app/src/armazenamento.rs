@@ -45,20 +45,11 @@ pub const INVALIDO: &str = "nancias.json.invalid";
 
 /// Grava `texto` em `caminho` via arquivo temporario no mesmo diretorio.
 ///
-/// Se o arquivo atual nao for um backup valido, ele e movido para
-/// `nancias.json.invalid` antes da troca, para o conteudo corrompido (mas
-/// talvez recuperavel a mao) nao se perder.
+/// O arquivo atual so e tocado depois que o novo estado ja esta inteiro no
+/// tmp. Se o arquivo atual nao for um backup valido (ou estiver ilegivel),
+/// ele e movido para `nancias.json.invalid` antes da troca, para o conteudo
+/// (talvez recuperavel a mao) nao se perder.
 pub(crate) fn salvar_texto(caminho: &Path, texto: &str) -> std::io::Result<()> {
-    let anterior = fs::read_to_string(caminho).ok();
-    if anterior
-        .as_deref()
-        .is_some_and(|antigo| importar_backup(antigo).is_err())
-    {
-        let mut invalido = caminho.as_os_str().to_owned();
-        invalido.push(".invalid");
-        fs::rename(caminho, PathBuf::from(invalido))?;
-    }
-
     let mut temporario = caminho.as_os_str().to_owned();
     temporario.push(".tmp");
     let temporario = PathBuf::from(temporario);
@@ -68,6 +59,20 @@ pub(crate) fn salvar_texto(caminho: &Path, texto: &str) -> std::io::Result<()> {
         arquivo.write_all(texto.as_bytes())?;
         arquivo.sync_all()?;
     }
+
+    // `NotFound` e app novo. Um arquivo presente mas invalido ou ilegivel
+    // nunca e sobrescrito: vai para `.invalid`, e o `.invalid` anterior nao e
+    // apagado por um sufixo numerado.
+    match fs::read_to_string(caminho) {
+        Ok(anterior) if importar_backup(&anterior).is_err() => {
+            fs::rename(caminho, proximo_invalido(caminho))?;
+        }
+        Err(erro) if erro.kind() != std::io::ErrorKind::NotFound => {
+            fs::rename(caminho, proximo_invalido(caminho))?;
+        }
+        _ => {}
+    }
+
     fs::rename(&temporario, caminho)?;
 
     // O rename so e duravel depois que o diretorio tambem vai para o disco.
@@ -76,4 +81,19 @@ pub(crate) fn salvar_texto(caminho: &Path, texto: &str) -> std::io::Result<()> {
         fs::File::open(dir)?.sync_all()?;
     }
     Ok(())
+}
+
+/// Caminho livre para preservar o arquivo atual: `.invalid` se ninguem o
+/// ocupa, senao `.invalid.1`, `.invalid.2`... Sem isso um segundo arquivo
+/// corrompido apagaria o primeiro.
+fn proximo_invalido(caminho: &Path) -> PathBuf {
+    let base = format!("{}.invalid", caminho.display());
+    let primeiro = PathBuf::from(&base);
+    if !primeiro.exists() {
+        return primeiro;
+    }
+    (1..)
+        .map(|n| PathBuf::from(format!("{base}.{n}")))
+        .find(|candidato| !candidato.exists())
+        .expect("sempre ha um sufixo livre")
 }
