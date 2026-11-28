@@ -1,7 +1,21 @@
 //! Interface do Nancias. A logica das telas fica em `telas`, sem egui, para
 //! poder ser testada sem janela. O binario so desenha as linhas produzidas.
 
+pub mod app;
 pub mod telas;
+
+/// Entrada exigida pelo android-activity no `.so` empacotado pelo cargo-apk2.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(app: android_activity::AndroidApp) {
+    let opcoes = eframe::NativeOptions {
+        android_app: Some(app),
+        ..crate::app::opcoes()
+    };
+    if let Err(erro) = crate::app::executar(opcoes) {
+        eprintln!("falha ao abrir a janela: {erro}");
+    }
+}
 
 use nancias_core::{
     Cartao, Centavos, CompraCartao, Data, Entrada, Estado, GastoAVista, Mes, PagamentoFatura,
